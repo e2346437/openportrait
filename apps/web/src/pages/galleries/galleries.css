@@ -208,3 +208,8 @@ input.input.date { max-width: 200px; }
 .archive-list li > div:first-child { display: grid; gap: 2px; min-width: 0; }
 .archive-list b { overflow-wrap: anywhere; font-size: 14px; }
 .archive-list .storage-actions { margin-top: 0; }
+
+.missing-bar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; padding: 12px var(--s4); margin-bottom: var(--s4); border: 1px solid var(--line); border-radius: var(--r); background: var(--surface-2); color: var(--ink-2); }
+.missing-bar > svg { flex: none; color: var(--ink-3); }
+.missing-bar p { flex: 1 1 260px; min-width: 0; font-size: 14px; }
+.missing-bar b { color: var(--ink); }

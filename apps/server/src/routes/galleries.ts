@@ -411,6 +411,46 @@ export async function galleryRoutes(app: FastifyInstance) {
   });
 
   /**
+   * Drops photos that are no longer in the gallery folder (moved or deleted on disk) from the gallery,
+   * with their place in favorites and any cover that pointed at them. Nothing on disk is touched.
+   * Folders (sets) left with no photos and no folder on disk go too, so an emptied root set disappears.
+   * Without this, such photos are removed automatically once they have been missing for 30 days.
+   */
+  app.post<{ Params: { id: string } }>("/:id/photos/remove-missing", async (req, reply) => {
+    const g = db.select({ id: gallery.id }).from(gallery).where(eq(gallery.id, req.params.id)).get();
+    if (!g) return notFound(reply);
+    // Re-check the folder first, so a photo that came back is kept rather than removed from a stale list.
+    await galleries.syncGallery(g.id);
+    const gone = db.select().from(photo).where(and(eq(photo.galleryId, g.id), eq(photo.state, "missing"))).all().filter((p) => !p.remoteKey);
+    const dir = path.join(app.ctx.config.cacheDir, "galleries", g.id);
+    for (const p of gone) {
+      try {
+        for (const f of fs.readdirSync(dir)) if (f.startsWith(`${p.id}-`)) fs.rmSync(path.join(dir, f), { force: true });
+      } catch {
+        /* no previews were made */
+      }
+    }
+    const ids = gone.map((p) => p.id);
+    db.transaction((tx) => {
+      if (ids.length) {
+        tx.update(gallery).set({ coverPhotoId: null }).where(and(eq(gallery.id, g.id), inArray(gallery.coverPhotoId, ids))).run();
+        tx.update(gallerySet).set({ coverPhotoId: null }).where(and(eq(gallerySet.galleryId, g.id), inArray(gallerySet.coverPhotoId, ids))).run();
+        tx.delete(photo).where(inArray(photo.id, ids)).run();
+      }
+    });
+    // Sets with no photos left are only stale when their folder has no files either (syncGallery just ran, so an empty set is one).
+    let removedSets = 0;
+    for (const s of db.select().from(gallerySet).where(eq(gallerySet.galleryId, g.id)).all()) {
+      if (!db.select({ id: photo.id }).from(photo).where(eq(photo.setId, s.id)).get()) {
+        db.delete(gallerySet).where(eq(gallerySet.id, s.id)).run();
+        removedSets++;
+      }
+    }
+    fillCovers(db, g.id);
+    return { removed: ids.length, removedSets, ...detail(g.id) };
+  });
+
+  /**
    * Deletes a photo for good: its file in the gallery folder, its previews, and its place in any favorites.
    * Used when a client says "I don't like that one" while looking at it with the photographer.
    */

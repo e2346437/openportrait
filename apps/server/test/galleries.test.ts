@@ -756,3 +756,44 @@ describe("activity", () => {
     expect([...times].sort((x, y) => y - x)).toEqual(times);
   });
 });
+
+describe("photos moved out of the folder", () => {
+  it("lists them as missing, and removing them clears covers and the emptied root set but keeps everything else", async () => {
+    await jpeg(path.join(share, "Moved/a.jpg"), red);
+    await jpeg(path.join(share, "Moved/b.jpg"), blue);
+    await jpeg(path.join(share, "Moved/Sub/c.jpg"), green);
+    const { id, detail } = await galleryFromShare();
+    const photo = (name: string) => detail.photos.find((x: { filename: string }) => x.filename === name).id;
+    await studio("PATCH", `/galleries/${id}`, { coverPhotoId: photo("a.jpg") });
+
+    fs.rmSync(path.join(share, "Moved/a.jpg"));
+    fs.rmSync(path.join(share, "Moved/b.jpg"));
+    await studio("POST", `/galleries/${id}/rescan`);
+    const before = (await studio("GET", `/galleries/${id}`)).json();
+    expect(before.photos.filter((p: { state: string }) => p.state === "missing")).toHaveLength(2);
+
+    const res = (await studio("POST", `/galleries/${id}/photos/remove-missing`)).json();
+    expect(res.removed).toBe(2);
+    expect(res.removedSets).toBe(1);
+    expect(res.photos.map((p: { filename: string }) => p.filename)).toEqual(["c.jpg"]);
+    expect(res.sets.map((s: { name: string }) => s.name)).toEqual(["Sub"]);
+    expect(res.gallery.coverPhotoId).toBe(photo("c.jpg")); // the cover that pointed at a.jpg falls back to a photo that exists
+
+    // Nothing left to remove: a second call is a no-op.
+    expect((await studio("POST", `/galleries/${id}/photos/remove-missing`)).json().removed).toBe(0);
+    expect((await app.inject({ method: "POST", url: `/api/studio/galleries/${id}/photos/remove-missing` })).statusCode).toBe(401);
+  });
+
+  it("keeps a photo that came back to the folder", async () => {
+    await jpeg(path.join(share, "Back/a.jpg"), red);
+    await jpeg(path.join(share, "Back/b.jpg"), blue);
+    const { id } = await galleryFromShare();
+    const hold = path.join(root, "held.jpg");
+    fs.renameSync(path.join(share, "Back/a.jpg"), hold);
+    await studio("POST", `/galleries/${id}/rescan`);
+    fs.renameSync(hold, path.join(share, "Back/a.jpg"));
+    const res = (await studio("POST", `/galleries/${id}/photos/remove-missing`)).json();
+    expect(res.removed).toBe(0);
+    expect(res.photos.map((p: { filename: string }) => p.filename).sort()).toEqual(["a.jpg", "b.jpg"]);
+  });
+});

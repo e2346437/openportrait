@@ -67,12 +67,12 @@ export interface OAuthClient {
   clientSecret: string;
 }
 
-export function authUrl(client: OAuthClient, redirectUri: string, state: string): string {
+export function authUrl(client: OAuthClient, redirectUri: string, state: string, scope: string = GOOGLE_SCOPE): string {
   const q = new URLSearchParams({
     client_id: client.clientId,
     redirect_uri: redirectUri,
     response_type: "code",
-    scope: `${GOOGLE_SCOPE} openid email`,
+    scope: `${scope} openid email`,
     access_type: "offline",
     // Forces Google to hand back a refresh token even if the studio connected before.
     prompt: "consent",
@@ -81,7 +81,7 @@ export function authUrl(client: OAuthClient, redirectUri: string, state: string)
   return `https://accounts.google.com/o/oauth2/v2/auth?${q}`;
 }
 
-async function tokenRequest(body: Record<string, string>, f: Fetch): Promise<{ access_token: string; expires_in: number; refresh_token?: string; id_token?: string }> {
+export async function tokenRequest(body: Record<string, string>, f: Fetch): Promise<{ access_token: string; expires_in: number; refresh_token?: string; id_token?: string }> {
   const res = await f("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) });
   const json = (await res.json().catch(() => ({}))) as { error?: string; error_description?: string; access_token?: string; expires_in?: number; refresh_token?: string; id_token?: string };
   if (!res.ok || !json.access_token) {

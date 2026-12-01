@@ -98,6 +98,14 @@ export interface SettingTypes {
   "google.needsReconnect": boolean;
   "google.lastSyncAt": number;
   "google.lastError": string;
+  /** Gmail sending (see google/gmail.ts). Uses the same Google client ID and secret as the calendar, with its own sign-in. */
+  "gmail.refreshToken": string; // secret
+  "gmail.email": string;
+  "gmail.oauthState": string;
+  "gmail.needsReconnect": boolean;
+  "gmail.lastError": string;
+  /** Which mailbox sends email: "smtp" or a mailbox name such as "Gmail". Missing means the first connected one. */
+  "email.provider": string;
   /** Outgoing email (SMTP). The password is the studio's own, encrypted at rest. */
   "email.host": string;
   "email.port": number;
@@ -139,7 +147,7 @@ export interface SettingTypes {
   "upload.passiveHost": string;
 }
 
-const SECRET_KEYS = new Set<keyof SettingTypes>(["tunnel.token", "google.clientSecret", "google.refreshToken", "email.password", "paypal.clientSecret", "backup.destinations"]);
+const SECRET_KEYS = new Set<keyof SettingTypes>(["tunnel.token", "google.clientSecret", "google.refreshToken", "gmail.refreshToken", "email.password", "paypal.clientSecret", "backup.destinations"]);
 
 export class Settings {
   constructor(

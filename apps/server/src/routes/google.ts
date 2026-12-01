@@ -36,6 +36,8 @@ export async function googleRoutes(app: FastifyInstance) {
     settings.set("google.clientId", body.clientId);
     if (body.clientSecret) settings.set("google.clientSecret", body.clientSecret);
     if (changed && settings.get("google.refreshToken")) disconnectGoogle(ctx(req));
+    // A sign-in made with another client ID is no use to the new one.
+    if (changed) for (const k of ["gmail.refreshToken", "gmail.email", "gmail.needsReconnect", "gmail.lastError"] as const) settings.delete(k);
     return { ok: true };
   });
 

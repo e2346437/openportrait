@@ -1280,3 +1280,11 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .ext-btn-row { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
 .ext-btn-row .push-right { margin-left: auto; }
 @media (max-width: 560px) { .ext-btn-row .push-right { margin-left: 0; } }
+.mailbox-choice { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin: 0; padding: 0; border: 0; min-width: 0; }
+.mailbox-choice label { position: relative; display: flex; flex-direction: column; gap: 6px; padding: var(--s4); border: 1px solid var(--line-2); border-radius: var(--r-lg); background: var(--surface); cursor: pointer; transition: border-color 0.15s, background 0.15s; }
+.mailbox-choice label:hover { background: var(--surface-2); }
+.mailbox-choice input { position: absolute; opacity: 0; inset: 0; cursor: pointer; }
+.mailbox-choice label:has(input:checked) { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.mailbox-choice label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mailbox-choice b { font-size: 15px; }
+.mailbox-choice small { color: var(--ink-3); font-size: 13px; }

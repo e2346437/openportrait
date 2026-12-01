@@ -6,6 +6,7 @@ import { defineJob, enqueue } from "@openportrait/jobs";
 import type { Settings } from "../settings.js";
 import { DomainError, type ServiceContext } from "./context.js";
 import { mailSenders } from "../extension-hooks.js";
+import type { MailSender } from "../extensions.js";
 
 const { emailLog } = tables;
 
@@ -43,8 +44,17 @@ export function getEmailConfig(settings: Settings): EmailConfig | null {
 export function emailSettingsView(settings: Settings) {
   const c = getEmailConfig(settings);
   return {
-    configured: !!c || !!outsideSender(),
-    outside: outsideSender()?.label ?? null,
+    configured: emailConfigured(settings),
+    outside: resolveMailbox(settings).outside?.label ?? null,
+    provider: settings.get("email.provider") ?? null,
+    mailboxes: mailboxChoices(settings),
+    gmail: {
+      connected: !!settings.get("gmail.refreshToken"),
+      email: settings.get("gmail.email") ?? "",
+      needsReconnect: !!settings.get("gmail.needsReconnect"),
+      lastError: settings.get("gmail.lastError") ?? "",
+      hasClient: !!settings.get("google.clientId") && !!settings.get("google.clientSecret"),
+    },
     host: settings.get("email.host") ?? "",
     port: settings.get("email.port") ?? 587,
     security: settings.get("email.security") ?? "starttls",
@@ -84,14 +94,35 @@ export function saveEmailSettings(ctx: ServiceContext, input: EmailSettingsInput
   s.set("email.replyTo", input.replyTo?.trim() ?? "");
 }
 
-/** The outside mailbox an extension offers, when one is connected. */
-export function outsideSender() {
-  return mailSenders.find((m) => m.ready()) ?? null;
+/**
+ * Which mailbox sends the studio's email. The owner's choice ("smtp", or a mailbox's name such as "Gmail")
+ * is honoured exactly: if the chosen mailbox isn't ready, nothing is sent, rather than quietly using another
+ * account. With no choice saved, the first connected mailbox wins, else SMTP (how it worked before the choice existed).
+ */
+export function resolveMailbox(settings: Settings): { outside: MailSender | null; smtp: EmailConfig | null; config: EmailConfig | null } {
+  const config = getEmailConfig(settings);
+  const choice = settings.get("email.provider");
+  const ready = mailSenders.filter((m) => m.ready());
+  if (choice === "smtp") return { outside: null, smtp: config, config };
+  if (choice) return { outside: ready.find((m) => m.label === choice) ?? null, smtp: null, config };
+  const outside = ready[0] ?? null;
+  return { outside, smtp: outside ? null : config, config };
 }
 
-/** True when email can go out, by SMTP or through an extension's mailbox. */
+/** Every way email could be sent, and whether each is ready, for the settings screen. */
+export function mailboxChoices(settings: Settings): Array<{ id: string; label: string; ready: boolean }> {
+  return [...mailSenders.map((m) => ({ id: m.label, label: m.label, ready: m.ready() })), { id: "smtp", label: "SMTP server", ready: !!getEmailConfig(settings) }];
+}
+
+export function saveMailboxChoice(ctx: ServiceContext, id: string) {
+  if (!mailboxChoices(ctx.settings).some((c) => c.id === id)) throw new DomainError("invalid", "That email option isn't available.");
+  ctx.settings.set("email.provider", id);
+}
+
+/** True when email can go out through the chosen mailbox. */
 export function emailConfigured(settings: Settings): boolean {
-  return !!getEmailConfig(settings) || !!outsideSender();
+  const r = resolveMailbox(settings);
+  return !!r.outside || !!r.smtp;
 }
 
 // ---- sending ----
@@ -187,17 +218,16 @@ async function deliver(db: Db, settings: Settings, id: string): Promise<void> {
     return;
   }
   if (row.status !== "queued") return; // sent, failed or unconfirmed: already settled
-  const outside = outsideSender();
-  const config = getEmailConfig(settings);
+  const { outside, smtp: config, config: saved } = resolveMailbox(settings);
   if (!config && !outside) {
-    db.update(emailLog).set({ status: "failed", error: "Email isn't set up." }).where(eq(emailLog.id, id)).run();
+    db.update(emailLog).set({ status: "failed", error: "The email option you chose isn't connected. Check Settings > Email." }).where(eq(emailLog.id, id)).run();
     return;
   }
   const claimed = db.update(emailLog).set({ status: "sending" }).where(and(eq(emailLog.id, id), eq(emailLog.status, "queued"))).returning({ id: emailLog.id }).get();
   if (!claimed) return; // another run got it first
   try {
     if (outside) {
-      await outside.send({ fromName: config?.fromName || settings.get("studio.name") || "", to: row.toAddress, toName: row.toName, replyTo: config?.replyTo || undefined, subject: row.subject, text: row.bodyText, html: row.bodyHtml ?? undefined });
+      await outside.send({ fromName: saved?.fromName || settings.get("studio.name") || "", to: row.toAddress, toName: row.toName, replyTo: saved?.replyTo || undefined, subject: row.subject, text: row.bodyText, html: row.bodyHtml ?? undefined });
     } else if (config) await factory(config).sendMail({
       from: { name: config.fromName, address: config.fromAddress },
       to: row.toName ? { name: row.toName, address: row.toAddress } : row.toAddress,
@@ -228,12 +258,11 @@ export function registerEmailJob(settings: () => Settings) {
 
 /** Sends one now and waits, so the settings screen can show the real error. */
 export async function sendTestEmail(ctx: ServiceContext, to: string): Promise<{ ok: true } | { ok: false; message: string }> {
-  const outside = outsideSender();
-  const config = getEmailConfig(ctx.settings);
-  if (!config && !outside) throw new DomainError("not_configured", "Save your email settings first.");
+  const { outside, smtp: config, config: saved } = resolveMailbox(ctx.settings);
+  if (!config && !outside) throw new DomainError("not_configured", "The email option you chose isn't connected yet. Finish setting it up first.");
   try {
     if (outside) {
-      await outside.send({ fromName: config?.fromName || ctx.settings.get("studio.name") || "", to, subject: "Test email from OpenPortrait", text: "This is a test. If you're reading it, OpenPortrait can send email." });
+      await outside.send({ fromName: saved?.fromName || ctx.settings.get("studio.name") || "", to, subject: "Test email from OpenPortrait", text: "This is a test. If you're reading it, OpenPortrait can send email." });
       return { ok: true };
     }
     if (!config) throw new Error("Email isn't set up.");

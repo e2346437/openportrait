@@ -1,15 +1,20 @@
 import { AddOnPrompt } from "../../components/AddOnPrompt.js";
 import { useEffect, useState, type FormEvent } from "react";
+import { useSearchParams } from "react-router";
 import { Button, Callout, EmptyState, Field, Panel, Spinner, StatusChip, TextInput, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
 import { relative } from "../../lib/time.js";
 import { useSubmit } from "../../lib/useForm.js";
 import { useLoad } from "../../lib/useLoad.js";
+import { GmailSetup } from "./GmailSetup.js";
 
 interface EmailState {
   configured: boolean;
   /** Set when an extension's mailbox is sending the studio's email. */
   outside?: string | null;
+  /** The owner's saved choice, or null when none has been made. */
+  provider: string | null;
+  mailboxes: Array<{ id: string; label: string; ready: boolean }>;
   host: string;
   port: number;
   security: "none" | "starttls" | "tls";
@@ -31,6 +36,22 @@ const PRESETS: Array<{ label: string; host: string; port: number; security: "sta
 export function EmailSettingsPage() {
   const toast = useToast();
   const { data, error, reload } = useLoad<EmailState>("/email");
+  const [params, setParams] = useSearchParams();
+  const [shown, setShown] = useState<string | null>(null);
+  const gmailError = params.get("gmail_error");
+  useEffect(() => {
+    if (params.get("gmail") === "connected") {
+      toast("Gmail connected.");
+      setShown("Gmail");
+    }
+    if (gmailError) setShown("Gmail");
+    if (params.has("gmail")) {
+      const p = new URLSearchParams(params);
+      p.delete("gmail");
+      setParams(p, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [f, setF] = useState({ host: "", port: "587", security: "starttls", user: "", password: "", fromName: "", fromAddress: "", replyTo: "" });
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
 
@@ -44,6 +65,25 @@ export function EmailSettingsPage() {
   if (error && !data) return <Callout tone="bad" title="Couldn't load email settings">{error}</Callout>;
   if (!data) return <Spinner label="Loading" />;
 
+  const active = data.provider ?? data.outside ?? "smtp";
+  const view = shown ?? active;
+  const choose = async (id: string) => {
+    setShown(id);
+    const box = data.mailboxes.find((m) => m.id === id);
+    if (!box?.ready) return; // Set it up first; it becomes the sender once it is ready and chosen.
+    try {
+      await api("/email/provider", { method: "PUT", body: { provider: id } });
+      toast(`Email now sends with ${box.label}`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "That didn't save.");
+    }
+    reload();
+  };
+  const useThis = async () => {
+    await api("/email/provider", { method: "PUT", body: { provider: view } });
+    toast("Saved");
+    reload();
+  };
   const onSave = async (e: FormEvent) => {
     e.preventDefault();
     if ((await save.submit()) === undefined) return;
@@ -56,16 +96,50 @@ export function EmailSettingsPage() {
     reload();
   };
 
+  const smtpShown = view === "smtp";
+  const chosenNotReady = !!data.provider && !data.mailboxes.find((m) => m.id === data.provider)?.ready;
+  const viewBox = data.mailboxes.find((m) => m.id === view);
   return (
     <div className="stack">
+      <Panel title="Send email with" description="Choose which account your booking confirmations and replies go out from." actions={<StatusChip tone={data.configured ? "ok" : "warn"}>{data.configured ? "Ready" : "Not set up"}</StatusChip>}>
+        <fieldset className="mailbox-choice">
+          <legend className="sr-only">Email account</legend>
+          {data.mailboxes.map((m) => (
+            <label key={m.id}>
+              <input type="radio" name="mailbox" checked={view === m.id} onChange={() => choose(m.id)} />
+              <b>{m.label}</b>
+              <small>{m.id === "smtp" ? "Any email provider, with an app password." : m.id === "Gmail" ? "Sign in with Google. No app password." : "Sign in with Microsoft."}</small>
+              <span>
+                <StatusChip tone={active === m.id && m.ready ? "ok" : m.ready ? "neutral" : "warn"}>{active === m.id && m.ready ? "Sending now" : m.ready ? "Ready" : "Not connected"}</StatusChip>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+        {chosenNotReady ? <Callout tone="warn">{data.provider === "smtp" ? "Add your server details below." : `${data.provider} is chosen but isn't connected, so email isn't being sent. Connect it, or pick another option.`}</Callout> : null}
+        <div className="form-actions">
+          {viewBox?.ready && active !== view ? (
+            <Button variant="primary" onClick={useThis}>Use {viewBox.label}</Button>
+          ) : null}
+          <Button type="button" icon="mail" disabled={!data.configured} loading={test.busy} onClick={onTest}>
+            Send a test email
+          </Button>
+        </div>
+        {test.error ? (
+          <Callout tone="bad" title="The test email didn't go through">
+            {test.error}
+          </Callout>
+        ) : null}
+      </Panel>
+
+      {view === "Gmail" ? <GmailSetup returnedError={gmailError} onChanged={reload} /> : null}
+      {view !== "Gmail" && view !== "smtp" ? (
+        <Callout tone="info">{view} is connected from Settings &gt; Extensions. Once it's connected, come back here and choose it.</Callout>
+      ) : null}
+      {smtpShown ? (
       <Panel
         title="Outgoing email"
         description="OpenPortrait sends booking confirmations and inquiry replies through your own email account, so they come from you."
-        actions={<StatusChip tone={data.configured ? "ok" : "warn"}>{data.configured ? "Ready" : "Not set up"}</StatusChip>}
-      >
-        {data.outside ? (
-          <Callout tone="info">Email is going out through {data.outside}, so the server settings below aren't used while it is connected. Disconnect it in Settings &gt; Extensions to go back to them.</Callout>
-        ) : null}
+        >
         <form onSubmit={onSave} noValidate className="form-grid">
           {save.error ? (
             <div className="span-2">
@@ -105,19 +179,10 @@ export function EmailSettingsPage() {
             <Button variant="primary" type="submit" loading={save.busy}>
               Save
             </Button>
-            <Button type="button" icon="mail" disabled={!data.configured} loading={test.busy} onClick={onTest}>
-              Send a test email
-            </Button>
           </div>
-          {test.error ? (
-            <div className="span-2">
-              <Callout tone="bad" title="The test email didn't go through">
-                {test.error}
-              </Callout>
-            </div>
-          ) : null}
         </form>
       </Panel>
+      ) : null}
 
       <Panel title="Recent emails" description="The last 20 messages OpenPortrait sent." flush>
         {data.recent.length === 0 ? (

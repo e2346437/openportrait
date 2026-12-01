@@ -56,6 +56,12 @@ export async function bookingRoutes(app: FastifyInstance) {
     email.saveEmailSettings(ctx(req), body);
     return email.emailSettingsView(app.ctx.settings);
   });
+  app.put("/email/provider", { preHandler: requireOwner }, async (req, reply) => {
+    const body = parse(z.object({ provider: z.string().min(1).max(60) }), req.body, reply);
+    if (!body) return;
+    email.saveMailboxChoice(ctx(req), body.provider);
+    return email.emailSettingsView(app.ctx.settings);
+  });
   app.post("/email/test", { preHandler: requireOwner, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
     const to = req.user?.email;
     if (!to) return reply.code(400).send({ error: "invalid", message: "No address to send to." });

@@ -48,6 +48,9 @@ import { uploadRoutes as photoUploadRoutes } from "./routes/uploads.js";
 import { catalogRoutes } from "./routes/catalog.js";
 import { calendarRoutes } from "./routes/calendar.js";
 import { googleRoutes } from "./routes/google.js";
+import { gmailRoutes } from "./routes/gmail.js";
+import { gmailSender } from "./google/gmail.js";
+import { mailSenders } from "./extension-hooks.js";
 import { bookingRoutes } from "./routes/booking.js";
 import { orderRoutes } from "./routes/orders.js";
 import { reportRoutes } from "./routes/reports.js";
@@ -219,6 +222,10 @@ export async function buildApp({ config, startBackground = true, logger, setupCo
   app.decorate("ctx", ctx);
 
   registerEmailJob(() => settings);
+  // Gmail is a built-in mailbox. It registers with the same hook extensions use and goes away with the app.
+  const gmail = gmailSender(() => settings);
+  mailSenders.push(gmail);
+  app.addHook("onClose", async () => void mailSenders.splice(mailSenders.indexOf(gmail), 1));
   const requestSync = registerGoogleSyncJob({ config: () => config, settings: () => settings });
 
   // A change to a shoot or the calendar reaches Google within seconds. The timer below is the backstop.
@@ -297,6 +304,7 @@ export async function buildApp({ config, startBackground = true, logger, setupCo
   await app.register(uploadRoutes, { prefix: "/api/studio/upload" });
   await app.register(calendarRoutes, { prefix: "/api/studio" });
   await app.register(googleRoutes, { prefix: "/api/studio/google" });
+  await app.register(gmailRoutes, { prefix: "/api/studio/gmail" });
   await app.register(bookingRoutes, { prefix: "/api/studio" });
   await app.register(orderRoutes, { prefix: "/api/studio" });
   await app.register(reportRoutes, { prefix: "/api/studio" });

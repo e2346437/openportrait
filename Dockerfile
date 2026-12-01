@@ -43,15 +43,17 @@ LABEL org.opencontainers.image.title="OpenPortrait" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \
       org.opencontainers.image.version="${VERSION}"
 
+# CVE-2025-6020: libpam is upgraded in the same layer (fixed in 1.5.2-6+deb12u3).
 # Debian DLA-4880-1. Use TLS and disable redirects and retries during the
 # bootstrap upgrade because this layer starts with the affected APT client.
 # The slim image lacks the OS trust bundle. Bootstrap with Node's bundled roots.
 RUN node -e 'console.log(require("node:tls").rootCertificates.join("\n"))' > /tmp/apt-roots.pem \
   && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
   && apt-get -o Acquire::https::CAInfo=/tmp/apt-roots.pem -o Acquire::Retries=0 -o Acquire::https::AllowRedirect=false update \
-  && apt-get -o Acquire::https::CAInfo=/tmp/apt-roots.pem -o Acquire::Retries=0 -o Acquire::https::AllowRedirect=false install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0 \
+  && apt-get -o Acquire::https::CAInfo=/tmp/apt-roots.pem -o Acquire::Retries=0 -o Acquire::https::AllowRedirect=false install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0 libpam0g libpam-modules libpam-modules-bin libpam-runtime \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 2.6.2 \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg6.0)" ge 2.6.2 \
+  && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libpam-modules)" ge 1.5.2-6+deb12u3 \
   && rm -rf /tmp/apt-roots.pem /var/lib/apt/lists/*
 
 # Static release binaries: cloudflared for the built-in tunnel, tini as PID 1, gosu to drop to PUID:PGID.

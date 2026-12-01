@@ -30,26 +30,6 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 type Pending = { kind: "favorite"; photoId: string } | { kind: "download"; photoId: string } | { kind: "drawer" } | { kind: "zips" } | null;
 
-/** Top of a folder page: that folder's own cover only. The gallery cover is not shown here. */
-function SetHero({ set, onBack, backLabel }: { set: ClientGallery["sets"][number]; onBack: (() => void) | null; backLabel: string }) {
-  return (
-    <header className="banner">
-      {set.cover ? <div className="banner-img" role="img" aria-label={`Cover photo for ${set.name}`} style={{ backgroundImage: `url(${set.cover.preview}), url(${set.cover.placeholder ?? ""})`, backgroundPosition: focalPos(set.coverFocalX, set.coverFocalY) }} /> : null}
-      <div className="banner-in">
-        <div>
-          <h1>{set.name}</h1>
-          <p>{plural(set.count, "photo")}</p>
-        </div>
-        {onBack ? (
-          <button type="button" onClick={onBack}>
-            <Icon name="arrowLeft" /> {backLabel}
-          </button>
-        ) : null}
-      </div>
-    </header>
-  );
-}
-
 /** The public client gallery at /g/:slug (docs/GALLERIES.md section 6). */
 export function ClientGalleryPage() {
   const { slug = "" } = useParams();
@@ -196,8 +176,11 @@ export function ClientGalleryPage() {
   }
 
   const g = data.gallery;
-  const cover = g.cover;
-  const coverStyle = cover ? { backgroundImage: `url(${cover.preview}), url(${cover.placeholder ?? ""})`, backgroundPosition: focalPos(g.coverFocalX, g.coverFocalY) } : undefined;
+  // A folder page shows that folder's own cover in the same hero as the gallery's, never the gallery cover.
+  const cover = currentSet ? currentSet.cover : g.cover;
+  const heroFx = currentSet ? currentSet.coverFocalX : g.coverFocalX;
+  const heroFy = currentSet ? currentSet.coverFocalY : g.coverFocalY;
+  const coverStyle = cover ? { backgroundImage: `url(${cover.preview}), url(${cover.placeholder ?? ""})`, backgroundPosition: focalPos(heroFx, heroFy) } : undefined;
   const dateText = formatDate(g.date, { month: "long", day: "numeric", year: "numeric" });
   const studioName = data.studio.name;
 
@@ -239,29 +222,30 @@ export function ClientGalleryPage() {
         </div>
       ) : null}
 
-      {currentSet ? (
-        <SetHero set={currentSet} onBack={sets.length > 1 ? () => goSet(homeParam) : null} backLabel={showCards ? "All folders" : "All photos"} />
-      ) : (
       <header className={`cover l-${design.layout}`} style={design.layout === "full" ? coverStyle : undefined}>
         {data.studio.logo ? <img className="studio-logo" src={data.studio.logo} alt={studioName || "Studio logo"} /> : studioName ? <div className="studio-mark">{studioName}</div> : null}
         {design.layout === "split" && cover ? <div className="split-img" style={coverStyle} role="img" aria-label="Cover photo" /> : null}
         {design.layout === "framed" && cover ? <div className="frame-img" style={coverStyle} role="img" aria-label="Cover photo" /> : null}
         <div className="cover-in">
           <div>
-            <h1>{g.title}</h1>
+            {currentSet && sets.length > 1 ? (
+              <button type="button" className="hero-back" onClick={() => goSet(homeParam)}>
+                <Icon name="arrowLeft" /> {showCards ? "All folders" : "All photos"}
+              </button>
+            ) : null}
+            <h1>{currentSet ? currentSet.name : g.title}</h1>
             <p>
-              {dateText}
-              {dateText ? " · " : ""}
-              {plural(data.photos.length, "photo")}
+              {currentSet ? null : dateText}
+              {!currentSet && dateText ? " · " : ""}
+              {plural(currentSet ? currentSet.count : data.photos.length, "photo")}
             </p>
-            {g.welcomeMessage ? <p className="welcome">{g.welcomeMessage}</p> : null}
+            {!currentSet && g.welcomeMessage ? <p className="welcome">{g.welcomeMessage}</p> : null}
           </div>
           <a className="cover-down" href="#photos" aria-label="View the photos">
             <Icon name="chevronDown" />
           </a>
         </div>
       </header>
-      )}
 
       <nav className="gbar" aria-label="Gallery">
         <div className="gbar-in">

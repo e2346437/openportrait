@@ -54,6 +54,14 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
     }
   };
 
+  const makeSetCover = async (p: StudioPhoto) => {
+    const owner = sets.find((s) => s.id === p.setId);
+    if (owner && (await patch(`/sets/${owner.id}`, { coverPhotoId: p.id, coverFocalX: 50, coverFocalY: 50 }))) {
+      toast(`Cover for "${owner.name}" changed. Fine-tune it on the Design tab.`);
+      setSelected(new Set());
+    }
+  };
+
   const uploadDialog = (
     <UploadDialog
       open={uploading}
@@ -151,9 +159,16 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
           <div className="bulk" role="region" aria-label="Selected photos">
             <span className="n">{selected.size} selected</span>
             {selected.size === 1 ? (
-              <Button size="sm" onClick={() => makeCover(photos.find((p) => p.id === [...selected][0])!)}>
-                Use as cover
-              </Button>
+              <>
+                <Button size="sm" onClick={() => makeCover(photos.find((p) => p.id === [...selected][0])!)}>
+                  {sets.length > 1 ? "Use as gallery cover" : "Use as cover"}
+                </Button>
+                {sets.length > 1 ? (
+                  <Button size="sm" onClick={() => makeSetCover(photos.find((p) => p.id === [...selected][0])!)}>
+                    Use as folder cover
+                  </Button>
+                ) : null}
+              </>
             ) : null}
             <Button size="sm" icon="eyeOff" onClick={() => setHidden(true)}>
               Hide

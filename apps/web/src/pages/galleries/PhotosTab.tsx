@@ -13,6 +13,8 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editSet, setEditSet] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
   const { gallery: g, sets, photos } = data;
   const set = sets.find((s) => s.id === setId) ?? null;
 
@@ -30,6 +32,18 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
   const problems = photos.filter((p) => p.state === "missing" || p.state === "error" || p.state === "unsupported").length;
   const hiddenCount = photos.filter((p) => p.hidden).length;
   const selecting = selected.size > 0;
+  const missingCount = photos.filter((p) => p.state === "missing").length;
+  const removeMissing = async () => {
+    setBusy(true);
+    const ok = await patch("/photos/remove-missing", {}, "POST");
+    setBusy(false);
+    if (ok) {
+      setRemoving(false);
+      setSelected(new Set());
+      setSetId("all");
+      toast(`Removed ${plural(missingCount, "missing photo")} from the gallery`);
+    }
+  };
 
   const toggle = (p: StudioPhoto) =>
     setSelected((s) => {
@@ -50,6 +64,14 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
   const makeCover = async (p: StudioPhoto) => {
     if (await patch("", { coverPhotoId: p.id, coverFocalX: 50, coverFocalY: 50 })) {
       toast("Cover photo changed. Fine-tune it on the Design tab.");
+      setSelected(new Set());
+    }
+  };
+
+  const makeSetCover = async (p: StudioPhoto) => {
+    const owner = sets.find((s) => s.id === p.setId);
+    if (owner && (await patch(`/sets/${owner.id}`, { coverPhotoId: p.id, coverFocalX: 50, coverFocalY: 50 }))) {
+      toast(`Cover for "${owner.name}" changed. Fine-tune it on the Design tab.`);
       setSelected(new Set());
     }
   };
@@ -92,7 +114,7 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
         <button type="button" className="set" aria-pressed={setId === "all"} onClick={() => setSetId("all")}>
           All photos <span className="n">{photos.filter((p) => p.state !== "missing").length}</span>
         </button>
-        {sets.map((s) => (
+        {sets.filter((s) => s.id === setId || countIn(s.id) > 0 || !photos.some((p) => p.setId === s.id)).map((s) => (
           <button key={s.id} type="button" className="set" aria-pressed={setId === s.id} onClick={() => setSetId(s.id)}>
             {s.hidden ? <Icon name="eyeOff" /> : null}
             {s.name}
@@ -120,6 +142,18 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
             </select>
           ) : null}
         </div>
+
+        {missingCount ? (
+          <div className="missing-bar" role="status">
+            <Icon name="eyeOff" />
+            <p>
+              <b>{plural(missingCount, "photo")} no longer in the folder.</b> Moved or deleted on the share? Remove {missingCount === 1 ? "it" : "them"} here too. Otherwise they drop off on their own after 30 days.
+            </p>
+            <Button size="sm" onClick={() => setRemoving(true)}>
+              Remove from gallery
+            </Button>
+          </div>
+        ) : null}
 
         {shown.length === 0 ? (
           <Panel>
@@ -151,9 +185,16 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
           <div className="bulk" role="region" aria-label="Selected photos">
             <span className="n">{selected.size} selected</span>
             {selected.size === 1 ? (
-              <Button size="sm" onClick={() => makeCover(photos.find((p) => p.id === [...selected][0])!)}>
-                Use as cover
-              </Button>
+              <>
+                <Button size="sm" onClick={() => makeCover(photos.find((p) => p.id === [...selected][0])!)}>
+                  {sets.length > 1 ? "Use as gallery cover" : "Use as cover"}
+                </Button>
+                {sets.length > 1 ? (
+                  <Button size="sm" onClick={() => makeSetCover(photos.find((p) => p.id === [...selected][0])!)}>
+                    Use as folder cover
+                  </Button>
+                ) : null}
+              </>
             ) : null}
             <Button size="sm" icon="eyeOff" onClick={() => setHidden(true)}>
               Hide
@@ -171,6 +212,26 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
       </div>
 
       {uploadDialog}
+      <Dialog
+        open={removing}
+        onClose={() => (busy ? undefined : setRemoving(false))}
+        title={`Remove ${plural(missingCount, "missing photo")}?`}
+        description="This only changes the gallery. Nothing on the share is touched."
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRemoving(false)} disabled={busy}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={removeMissing} disabled={busy}>
+              {busy ? "Removing…" : "Remove from gallery"}
+            </Button>
+          </>
+        }
+      >
+        <p>
+          {missingCount === 1 ? "It leaves" : "They leave"} this gallery, any favorites lists, and cover choices that used {missingCount === 1 ? "it" : "them"}. If a photo is back in the folder, it stays. Empty folders disappear too.
+        </p>
+      </Dialog>
       {set ? <SetOptions key={set.id} open={editSet} onClose={() => setEditSet(false)} data={data} setId={set.id} patch={patch} /> : null}
     </div>
   );

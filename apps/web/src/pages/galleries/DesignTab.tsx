@@ -10,6 +10,8 @@ const LAYOUTS: Array<{ id: GalleryDesign["layout"]; label: string; sketch: strin
   { id: "minimal", label: "Text only", sketch: '<rect width="60" height="40" fill="#e6e0d5"/><rect x="6" y="16" width="30" height="5" fill="#555"/>' },
 ];
 
+const PAGE = 120;
+
 type Target = { kind: "gallery" } | { kind: "set"; id: string };
 
 /** Cover photo, focal point and presentation (docs/GALLERIES.md section 6.2a). */
@@ -19,8 +21,17 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
   const ready = photos.filter((p) => p.state === "ready" && !p.hidden);
   const [target, setTarget] = useState<Target>({ kind: "gallery" });
   const set = target.kind === "set" ? sets.find((s) => s.id === target.id) ?? null : null;
+  const [folder, setFolder] = useState<string>("all");
+  const [limit, setLimit] = useState(PAGE);
+  // Same pool the client gallery falls back to, so the preview matches what clients see.
+  const pool = set ? ready.filter((p) => p.setId === set.id) : ready;
   const coverId = set ? set.coverPhotoId : g.coverPhotoId;
-  const cover = photos.find((p) => p.id === coverId) ?? null;
+  const chosen = photos.find((p) => p.id === coverId) ?? null;
+  const cover = chosen ?? pool[0] ?? null;
+  const usingFirst = !chosen && cover !== null;
+  const scope = set ? `folder "${set.name}"` : "gallery";
+  const pickable = set || folder === "all" ? pool : pool.filter((p) => p.setId === folder);
+  const multi = sets.length > 1;
   const fx = set ? set.coverFocalX : g.coverFocalX;
   const fy = set ? set.coverFocalY : g.coverFocalY;
   const [live, setLive] = useState<{ x: number; y: number } | null>(null);
@@ -52,13 +63,22 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
     <div className="design">
       <div className="col">
         <Panel
-          title="Cover photo"
-          description="Pick the photo, then click or drag on it to choose the point that stays in view when it's cropped for the cover, set cards, and phones."
+          title={set ? `Folder cover: ${set.name}` : "Gallery cover"}
+          description={
+            set
+              ? "The photo clients see at the top of this folder. Pick one from this folder, then click or drag on it to choose the point that stays in view when it's cropped. The gallery cover is not shown here."
+              : multi
+                ? "The photo at the top of the gallery. Pick any photo from any folder, then click or drag on it to choose the point that stays in view when it's cropped. Each folder can have its own cover too."
+                : "Pick the photo, then click or drag on it to choose the point that stays in view when it's cropped for the cover and phones."
+          }
           actions={
             <Segmented
               label="What to edit"
               value={target.kind === "gallery" ? "gallery" : target.id}
-              onChange={(v) => setTarget(v === "gallery" ? { kind: "gallery" } : { kind: "set", id: v })}
+              onChange={(v) => {
+                setTarget(v === "gallery" ? { kind: "gallery" } : { kind: "set", id: v });
+                setLimit(PAGE);
+              }}
               options={[{ value: "gallery", label: "Gallery" }, ...sets.filter((s) => !s.hidden).map((s) => ({ value: s.id, label: s.name }))]}
             />
           }
@@ -80,7 +100,7 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
               }}
               role="slider"
               tabIndex={0}
-              aria-label="Focal point of the cover photo"
+              aria-label={`Focal point of the ${scope} cover`}
               aria-valuetext={`${pos.x}% across, ${pos.y}% down`}
               onKeyDown={(e) => {
                 const d = e.shiftKey ? 10 : 2;
@@ -98,37 +118,67 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
               <span className="dot" style={{ left: `${pos.x}%`, top: `${pos.y}%` }} />
             </div>
           ) : (
-            <p className="muted">No cover yet. Choose a photo below.</p>
+            <p className="muted">{set ? "This folder has no ready photos yet." : "No cover yet. Choose a photo below."}</p>
           )}
+          {usingFirst ? <p className="hint">No cover chosen, so clients see the first photo{set ? " in this folder" : ""}. Pick one below to change it.</p> : null}
           <div className="crops" aria-label="How the cover crops">
             <div className="crop">
-              <div style={{ aspectRatio: "16 / 7", ...bg(cover?.preview) }} />
-              <span>Cover on desktop</span>
+              <div style={{ aspectRatio: set ? "16 / 5" : "16 / 7", ...bg(cover?.preview) }} />
+              <span>{set ? "Banner on desktop" : "Cover on desktop"}</span>
             </div>
             <div className="crop">
               <div style={{ aspectRatio: "4 / 3", ...bg(cover?.preview) }} />
-              <span>Set card</span>
+              <span>{set ? "Folder banner" : "Folder card"}</span>
             </div>
             <div className="crop">
               <div style={{ aspectRatio: "9 / 16", ...bg(cover?.preview) }} />
               <span>Phone</span>
             </div>
           </div>
-          {set ? (
-            <Button size="sm" variant="ghost" onClick={() => save({ coverPhotoId: null })}>
-              Use the first photo
-            </Button>
+          {chosen ? (
+            <div>
+              <Button size="sm" variant="ghost" onClick={() => save({ coverPhotoId: null, coverFocalX: 50, coverFocalY: 50 })}>
+                Use the first photo
+              </Button>
+            </div>
           ) : null}
           <div>
-            <div className="label">Choose a photo</div>
-            {ready.length === 0 ? (
-              <p className="muted">Photos appear here once their previews are ready.</p>
+            <div className="picks-head">
+              <div className="label">{set ? "Choose a photo from this folder" : "Choose a photo"}</div>
+              {!set && multi ? (
+                <select
+                  className="input"
+                  aria-label="Show photos from"
+                  value={folder}
+                  onChange={(e) => {
+                    setFolder(e.target.value);
+                    setLimit(PAGE);
+                  }}
+                >
+                  <option value="all">All folders</option>
+                  {sets.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+            </div>
+            {pickable.length === 0 ? (
+              <p className="muted">{ready.length === 0 ? "Photos appear here once their previews are ready." : "No ready photos in this folder."}</p>
             ) : (
-              <div className="picks">
-                {(set ? ready.filter((p) => p.setId === set.id) : ready).slice(0, 200).map((p) => (
-                  <button key={p.id} type="button" aria-pressed={p.id === coverId} aria-label={`Use ${p.filename}`} style={{ backgroundImage: `url(${p.thumb})` }} onClick={() => choose(p.id)} />
-                ))}
-              </div>
+              <>
+                <div className="picks">
+                  {pickable.slice(0, limit).map((p) => (
+                    <button key={p.id} type="button" aria-pressed={p.id === coverId} aria-label={`Use ${p.filename}`} title={p.filename} className="pick" style={{ backgroundImage: `url(${p.thumb})` }} onClick={() => choose(p.id)} />
+                  ))}
+                </div>
+                {pickable.length > limit ? (
+                  <Button size="sm" variant="ghost" onClick={() => setLimit((n) => n + PAGE)}>
+                    Show more photos ({pickable.length - limit} left)
+                  </Button>
+                ) : null}
+              </>
             )}
           </div>
         </Panel>

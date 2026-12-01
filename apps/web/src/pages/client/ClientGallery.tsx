@@ -30,6 +30,26 @@ async function call<T>(path: string, method = "GET", body?: unknown): Promise<T>
 
 type Pending = { kind: "favorite"; photoId: string } | { kind: "download"; photoId: string } | { kind: "drawer" } | { kind: "zips" } | null;
 
+/** Top of a folder page: that folder's own cover only. The gallery cover is not shown here. */
+function SetHero({ set, onBack, backLabel }: { set: ClientGallery["sets"][number]; onBack: (() => void) | null; backLabel: string }) {
+  return (
+    <header className="banner">
+      {set.cover ? <div className="banner-img" role="img" aria-label={`Cover photo for ${set.name}`} style={{ backgroundImage: `url(${set.cover.preview}), url(${set.cover.placeholder ?? ""})`, backgroundPosition: focalPos(set.coverFocalX, set.coverFocalY) }} /> : null}
+      <div className="banner-in">
+        <div>
+          <h1>{set.name}</h1>
+          <p>{plural(set.count, "photo")}</p>
+        </div>
+        {onBack ? (
+          <button type="button" onClick={onBack}>
+            <Icon name="arrowLeft" /> {backLabel}
+          </button>
+        ) : null}
+      </div>
+    </header>
+  );
+}
+
 /** The public client gallery at /g/:slug (docs/GALLERIES.md section 6). */
 export function ClientGalleryPage() {
   const { slug = "" } = useParams();
@@ -219,6 +239,9 @@ export function ClientGalleryPage() {
         </div>
       ) : null}
 
+      {currentSet ? (
+        <SetHero set={currentSet} onBack={sets.length > 1 ? () => goSet(homeParam) : null} backLabel={showCards ? "All folders" : "All photos"} />
+      ) : (
       <header className={`cover l-${design.layout}`} style={design.layout === "full" ? coverStyle : undefined}>
         {data.studio.logo ? <img className="studio-logo" src={data.studio.logo} alt={studioName || "Studio logo"} /> : studioName ? <div className="studio-mark">{studioName}</div> : null}
         {design.layout === "split" && cover ? <div className="split-img" style={coverStyle} role="img" aria-label="Cover photo" /> : null}
@@ -238,6 +261,7 @@ export function ClientGalleryPage() {
           </a>
         </div>
       </header>
+      )}
 
       <nav className="gbar" aria-label="Gallery">
         <div className="gbar-in">
@@ -321,16 +345,6 @@ export function ClientGalleryPage() {
           </section>
         ) : (
           <>
-            {currentSet && showCards ? (
-              <div className="banner" style={currentSet.cover ? { backgroundImage: `url(${currentSet.cover.preview})`, backgroundPosition: focalPos(currentSet.coverFocalX, currentSet.coverFocalY) } : undefined}>
-                <div className="banner-in">
-                  <h2>{currentSet.name}</h2>
-                  <button type="button" onClick={() => goSet(null)}>
-                    <Icon name="arrowLeft" /> All sets
-                  </button>
-                </div>
-              </div>
-            ) : null}
             {data.photos.length === 0 ? (
               <div className="placeholder">
                 <Icon name="image" />

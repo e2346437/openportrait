@@ -82,22 +82,32 @@ export function GmailSetup({ returnedError, onChanged }: { returnedError: string
   }
 
   return (
-    <Panel title="Connect Gmail" description="Use your own Google Cloud project, so no one else's servers sit between you and Google. Setup takes about ten minutes, once. If you already set up Google Calendar, skip to step 3.">
+    <Panel title="Connect Gmail" description="Use your own Google Cloud project, so no one else's servers sit between you and Google. Setup takes about ten minutes, once. If you already set up Google Calendar, you can reuse its project and client: enable the Gmail API, add the gmail.send scope, and add the redirect address below.">
       {returnedError ? <Callout tone="bad" title="Gmail sign-in didn't finish">{returnedError}</Callout> : null}
       <ol className="steps">
         <Step n={1} state={stateOf(0)} title="Create credentials in Google Cloud">
           <ol>
-            <li>In Google Cloud, create a project (any name) and turn on the <b>Gmail API</b>.</li>
             <li>
-              Under <b>APIs &amp; Services → OAuth consent screen</b>, choose <b>External</b>, fill in the app name and your email, and add the Gmail scope <b>gmail.send</b>. Then set the publishing status to <b>In production</b>. For your own use there's no review, and Google shows an "unverified app" notice you can click through. Without this, Google signs you out every 7 days.
+              In Google Cloud, create a project (any name) and turn on the <b>Gmail API</b>.
             </li>
             <li>
-              Under <b>Credentials</b>, create an <b>OAuth client ID</b> of type <b>Web application</b>. Add this authorized redirect URI:
+              Open <b>Google Auth Platform</b>. Under <b>Branding</b>, enter an app name and your email, then add a <b>home page</b>, a <b>privacy policy link</b> and the <b>authorized domain</b>. Any public page you control works. Google won't publish the app without them.
+            </li>
+            <li>
+              Under <b>Audience</b>, choose <b>External</b>. Under <b>Data Access</b>, add the <b>gmail.send</b> scope (send email on your behalf).
+            </li>
+            <li>
+              Back under <b>Audience</b>, click <b>Publish app</b> so it reads <b>In production</b>. For your own use there's no review, and Google shows an "unverified app" notice you can click through. Without this, Google signs you out every 7 days.
+            </li>
+            <li>
+              Under <b>Clients</b>, create a client of type <b>Web application</b>. Add this authorized redirect URI:
               <CopyValue value={g.redirectUri} label="Gmail redirect address" />
             </li>
+            <li>Copy the client ID and secret when Google shows them. The secret is shown only once.</li>
           </ol>
           {!g.hasPublicUrl ? <Callout tone="warn">Set up your public address under Internet access first. Google only sends you back to an address you've registered.</Callout> : null}
-          <ExternalLink href="https://console.cloud.google.com/">Open Google Cloud</ExternalLink>
+          <ExternalLink href="https://console.cloud.google.com/projectcreate">Open Google Cloud</ExternalLink>
+          <a href="https://github.com/e2346437/openportrait/blob/main/docs/gmail.md" target="_blank" rel="noreferrer noopener">Step-by-step guide with screenshots</a>
         </Step>
         <Step n={2} state={stateOf(1)} title="Paste the client ID and secret">
           {!hasClient || editing ? (

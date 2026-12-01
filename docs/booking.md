@@ -6,6 +6,8 @@ OpenPortrait sends email through your own account, so messages come from you and
 
 Go to **Settings > Email**. Use the buttons for common providers to fill in the server, then add your username, an **app password** (most providers don't accept your normal password for apps), and the address mail should come from. Choose **Send a test email**; it goes to your own sign-in address. If it fails, the message says what went wrong, for example a wrong password or a blocked port.
 
+Prefer not to use an app password? You can connect a Gmail account instead; see [Sending email with Gmail](gmail.md).
+
 Passwords are stored encrypted. Emails that can't be sent are retried a few times, and every message appears under **Recent emails**.
 
 Nothing breaks if email isn't set up: inquiries and bookings still arrive in the app, and clients just don't get an automatic message.

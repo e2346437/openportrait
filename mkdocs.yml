@@ -75,6 +75,7 @@ nav:
       - Tasks: tasks.md
       - Households: households.md
       - Google Calendar: google-calendar.md
+      - Sending email with Gmail: gmail.md
   - Photos and tethering:
       - Camera upload: camera-upload.md
       - Camera upload away from home: camera-upload-wireguard.md

@@ -1300,3 +1300,13 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .subject-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); align-items: start; }
 .subject-add > .btn { margin-top: 26px; }
 @media (max-width: 640px) { .subject-add { grid-template-columns: 1fr; } .subject-add > .btn { margin-top: 0; } }
+
+/* ---- settings: tidy companies ---- */
+.tidy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--line-2); border-radius: var(--r); overflow: hidden; background: var(--surface); }
+.tidy-list li + li { border-top: 1px solid var(--line); }
+.tidy-row { display: flex; align-items: center; gap: var(--s3); padding: 12px 14px; min-height: 56px; cursor: pointer; }
+.tidy-row:hover { background: var(--surface-2); }
+.tidy-row input { width: 20px; height: 20px; flex: none; accent-color: var(--accent); }
+.tidy-row > span:not(.chip) { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
+.tidy-row > .chip { flex: none; }
+.tidy-row small { color: var(--ink-3); overflow-wrap: anywhere; }

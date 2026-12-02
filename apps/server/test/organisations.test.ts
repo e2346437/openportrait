@@ -110,4 +110,48 @@ describe("companies and subjects", () => {
     const plain = (await staff("POST", "/orders", { kind: "quote", contactId: p.id, title: "No shoot", lines: [{ description: "Print", unitCents: 1_000 }] })).body;
     expect(plain.billedTo).toBeNull();
   });
+
+  describe("tidy companies", () => {
+    it("suggests companies from typed company names and misnamed contacts, changing nothing until approved", async () => {
+      const a = (await staff("POST", "/contacts", { firstName: "Mary Beth", lastName: "Demo", email: "mb@example.com", company: "Harbor Light Legal, P.A." })).body;
+      const b = (await staff("POST", "/contacts", { firstName: "Jake", lastName: "Sample", company: "harbor light legal, p.a." })).body;
+      const bad = (await staff("POST", "/contacts", { firstName: "Dockside", lastName: "Dental Associates, LLC" })).body;
+      await staff("POST", "/contacts", { firstName: "Pat", lastName: "Plain", email: "pat@example.com" });
+
+      const s = (await staff("GET", "/households/tidy")).body;
+      expect(s.groups).toHaveLength(1);
+      expect(s.groups[0].name).toBe("Harbor Light Legal, P.A.");
+      expect(s.groups[0].contacts.map((c: { id: string }) => c.id).sort()).toEqual([a.id, b.id].sort());
+      expect(s.misnamed.map((m: { contact: { id: string } }) => m.contact.id)).toEqual([bad.id]);
+      expect((await staff("GET", `/contacts/${a.id}`)).body.household).toBeNull();
+
+      const done = (
+        await staff("POST", "/households/tidy", {
+          actions: [
+            { type: "group", name: "Harbor Light Legal, P.A.", contactIds: [a.id, b.id] },
+            { type: "misnamed", name: "Dockside Dental Associates, LLC", contactId: bad.id },
+          ],
+        })
+      ).body;
+      expect(done).toEqual({ companiesCreated: 2, peopleMoved: 2, converted: 1, skipped: 0 });
+      expect((await staff("GET", `/contacts/${a.id}`)).body.household.name).toBe("Harbor Light Legal, P.A.");
+      const fixed = (await staff("GET", `/contacts/${bad.id}`)).body;
+      expect([fixed.firstName, fixed.lastName, fixed.company]).toEqual(["", "", "Dockside Dental Associates, LLC"]);
+      expect((await staff("GET", "/households/tidy")).body).toEqual({ groups: [], misnamed: [] });
+    });
+
+    it("skips anyone who joined a company since the list was made, reuses an existing company, and needs sign-in", async () => {
+      const co = (await staff("POST", "/households", { name: "Harbor Light Legal, P.A.", kind: "company" })).body;
+      const a = (await staff("POST", "/contacts", { firstName: "Mary Beth", lastName: "Demo", company: "Harbor Light Legal, P.A." })).body;
+      const b = (await staff("POST", "/contacts", { firstName: "Jake", lastName: "Sample", company: "Harbor Light Legal, P.A." })).body;
+      expect((await staff("GET", "/households/tidy")).body.groups[0].existingId).toBe(co.id);
+      await staff("PUT", `/households/${co.id}/members/${b.id}`);
+      const done = (await staff("POST", "/households/tidy", { actions: [{ type: "group", name: "Harbor Light Legal, P.A.", contactIds: [a.id, b.id] }] })).body;
+      expect(done).toEqual({ companiesCreated: 0, peopleMoved: 1, converted: 0, skipped: 1 });
+      expect((await staff("GET", `/households/${co.id}`)).body.members).toHaveLength(2);
+      expect((await staff("POST", "/households/tidy", { actions: [] })).status).toBe(400);
+      const anon = await app.inject({ method: "GET", url: "/api/studio/households/tidy" });
+      expect(anon.statusCode).toBeGreaterThanOrEqual(401);
+    });
+  });
 });

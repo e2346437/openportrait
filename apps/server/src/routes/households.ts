@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { requireUser } from "../auth.js";
+import { requireOwner, requireUser } from "../auth.js";
 import * as households from "../domain/households.js";
+import * as tidy from "../domain/tidy.js";
 import { parse } from "../validate.js";
 import { serviceContext } from "./crm.js";
 
@@ -22,6 +23,26 @@ export async function householdRoutes(app: FastifyInstance) {
     country: z.string().trim().max(80).nullish(),
     notes: z.string().trim().max(4000).nullish(),
   };
+  // Tidy companies: suggestions are read-only; changes apply only to what the owner approved.
+  app.get("/households/tidy", { preHandler: requireOwner }, async (req) => tidy.tidySuggestions(ctx(req)));
+  app.post("/households/tidy", { preHandler: requireOwner }, async (req, reply) => {
+    const b = parse(
+      z.object({
+        actions: z
+          .array(
+            z.discriminatedUnion("type", [
+              z.object({ type: z.literal("group"), name: z.string().max(120), contactIds: z.array(z.string()).min(1).max(500) }),
+              z.object({ type: z.literal("misnamed"), name: z.string().max(120), contactId: z.string() }),
+            ]),
+          )
+          .max(200),
+      }),
+      req.body,
+      reply,
+    );
+    if (!b) return;
+    return tidy.applyTidy(ctx(req), b.actions);
+  });
   app.get("/households", async (req) => {
     const q = req.query as { q?: string; kind?: string };
     return { items: households.searchHouseholds(ctx(req), q.q ?? "", q.kind === "company" || q.kind === "family" ? q.kind : undefined) };

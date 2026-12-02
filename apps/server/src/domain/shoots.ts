@@ -212,6 +212,8 @@ export function createShoot(
   for (const e of input.events ?? []) checkEvent(e);
   const orgId = input.householdId || null;
   if (orgId && !ctx.db.select({ id: household.id }).from(household).where(eq(household.id, orgId)).get()) throw notFound("Family or company");
+  // The responsible person joins the family or company, unless they already belong to one.
+  if (orgId && !primary.householdId) ctx.db.update(contact).set({ householdId: orgId, updatedAt: new Date() }).where(eq(contact.id, primary.id)).run();
   // Resolved once, so a subject typed without an email is not made twice.
   const everyone = [...new Map((input.subjects ?? []).map((x) => resolveSubject(ctx, x)).map((p) => [p.id, p])).values()];
   const subjectPeople = everyone.filter((p) => p.id !== primary.id);

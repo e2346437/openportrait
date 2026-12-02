@@ -1,7 +1,9 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { Avatar, Button, Field, Icon, Spinner, TextInput } from "@openportrait/ui";
 import { useDebounced, useLoad } from "../lib/useLoad.js";
 import type { ContactSummary } from "../lib/types.js";
+import { looksLikeCompany } from "../lib/names.js";
 import { ContactDialog } from "./ContactDialog.js";
 
 export interface PickedContact {
@@ -33,6 +35,8 @@ export function ContactPicker({ value, onChange, label = "Client", error }: { va
 
   const results = term ? (data?.items ?? []) : [];
   const typedLooksLikeEmail = term.includes("@");
+  // A business name typed here goes in the Company box, never split across first and last name.
+  const typedLooksLikeCompany = !typedLooksLikeEmail && looksLikeCompany(term);
   return (
     <div className="field">
       <Field label={label} error={error} hint="Search by name, email or phone.">
@@ -64,21 +68,25 @@ export function ContactPicker({ value, onChange, label = "Client", error }: { va
               <Icon name="plus" />
             </span>
             <span>
-              <b>Add “{term}” as a new contact</b>
+              <b>{typedLooksLikeCompany ? `Add “${term}” as a contact at that company` : `Add “${term}” as a new contact`}</b>
+              {typedLooksLikeCompany ? <small>Looks like a company. Its name goes in the Company field.</small> : null}
             </span>
           </button>
         </div>
       ) : null}
-      <ContactDialog
-        open={adding}
-        onClose={() => setAdding(false)}
-        initial={typedLooksLikeEmail ? { email: term } : { firstName: term.split(/\s+/)[0] ?? "", lastName: term.split(/\s+/).slice(1).join(" ") }}
-        onSaved={(c) => {
-          setAdding(false);
-          setQ("");
-          onChange(c);
-        }}
-      />
+      {createPortal(
+        <ContactDialog
+          open={adding}
+          onClose={() => setAdding(false)}
+          initial={typedLooksLikeEmail ? { email: term } : typedLooksLikeCompany ? { company: term } : { firstName: term.split(/\s+/)[0] ?? "", lastName: term.split(/\s+/).slice(1).join(" ") }}
+          onSaved={(c) => {
+            setAdding(false);
+            setQ("");
+            onChange(c);
+          }}
+        />,
+        document.body,
+      )}
     </div>
   );
 }

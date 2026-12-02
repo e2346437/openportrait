@@ -1288,3 +1288,15 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .mailbox-choice label:has(input:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
 .mailbox-choice b { font-size: 15px; }
 .mailbox-choice small { color: var(--ink-3); font-size: 13px; }
+
+/* ---- new shoot: family and company bookings ---- */
+.seg.wide { display: flex; overflow: visible; }
+.seg.wide button { flex: 1; min-height: 44px; font-size: 15px; }
+.seg.wide button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.subject-chips { list-style: none; margin: 0 0 var(--s3); padding: 0; display: flex; flex-direction: column; gap: var(--s2); }
+.chip-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); padding: 6px 6px 6px 12px; border: 1px solid var(--line-2); border-radius: var(--r); background: var(--surface); }
+.chip-row span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.chip-row small { color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.subject-add { display: grid; grid-template-columns: 1fr 1fr auto; gap: var(--s3); align-items: start; }
+.subject-add > .btn { margin-top: 26px; }
+@media (max-width: 640px) { .subject-add { grid-template-columns: 1fr; } .subject-add > .btn { margin-top: 0; } }

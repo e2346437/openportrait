@@ -82,4 +82,32 @@ describe("companies and subjects", () => {
     expect(s.organisation).toBeNull();
     expect(s.contacts).toEqual([]);
   });
+
+  it("bills a company shoot to the company with the arranging person as the attention line", async () => {
+    const co = (await staff("POST", "/households", { name: "Harbor Light Legal, P.A.", kind: "company", addressLine1: "1 Wharf St", city: "Portland", region: "ME" })).body;
+    const mary = (await staff("POST", "/contacts", { firstName: "Mary Beth", lastName: "Demo", email: "mb@example.com" })).body;
+    const shoot = (await staff("POST", "/shoots", { primaryContactId: mary.id, shootTypeId: await typeId(), householdId: co.id, subjects: [{ name: "Jake Sample" }] })).body.shoot;
+
+    const q = (await staff("POST", "/orders", { kind: "quote", contactId: mary.id, shootId: shoot.id, title: "Headshots", lines: [{ description: "Session", unitCents: 10_000 }] })).body;
+    expect(q.billedTo).toBe("Harbor Light Legal, P.A.");
+    expect(q.contactName).toBe("Mary Beth Demo");
+    await staff("POST", `/orders/${q.id}/send`);
+    const view = await app.inject({ method: "GET", url: `/api/public/order/${q.token}` });
+    expect(view.json()).toMatchObject({ billedTo: "Harbor Light Legal, P.A.", contactName: "Mary Beth Demo" });
+
+    const tpl = (await staff("POST", "/contract-templates", { name: "T", body: "For {{client.name}}, Attn: {{client.attn}}. Org {{client.organisation}}. At {{client.address}}. Subject {{shoot.subject}}." })).body.id;
+    const c = (await staff("POST", "/contracts", { contactId: mary.id, templateId: tpl, shootId: shoot.id })).body;
+    expect(c.billedTo).toBe("Harbor Light Legal, P.A.");
+    expect(c.body).toContain("For Harbor Light Legal, P.A., Attn: Mary Beth Demo. Org Harbor Light Legal, P.A.. At 1 Wharf St, Portland, ME. Subject Jake Sample.");
+  });
+
+  it("leaves a person's quote and a family's shoot billed to the person", async () => {
+    const fam = (await staff("POST", "/households", { name: "Rivera", kind: "family" })).body;
+    const p = (await staff("POST", "/contacts", { firstName: "Ana", lastName: "Rivera", email: "ana@example.com" })).body;
+    const shoot = (await staff("POST", "/shoots", { primaryContactId: p.id, shootTypeId: await typeId(), householdId: fam.id })).body.shoot;
+    const q = (await staff("POST", "/orders", { kind: "quote", contactId: p.id, shootId: shoot.id, title: "Family", lines: [{ description: "Session", unitCents: 10_000 }] })).body;
+    expect(q.billedTo).toBeNull();
+    const plain = (await staff("POST", "/orders", { kind: "quote", contactId: p.id, title: "No shoot", lines: [{ description: "Print", unitCents: 1_000 }] })).body;
+    expect(plain.billedTo).toBeNull();
+  });
 });

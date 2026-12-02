@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { and, asc, desc, eq, like, or, sql } from "drizzle-orm";
 import { tables } from "@openportrait/db";
+import { billingParty } from "./billing-party.js";
 import { displayName, logActivity } from "./contacts.js";
 import { DomainError, linkTo, newId, notFound, type ServiceContext } from "./context.js";
 import { evaluate as evaluateCoupon } from "./coupons.js";
@@ -167,6 +168,8 @@ function detail(ctx: ServiceContext, o: OrderRow) {
     token: o.token,
     contactName: c ? displayName(c) : "",
     contactEmail: c?.email ?? null,
+    /** The company this is billed to, when the shoot is for one. The person above is then the attention line. */
+    billedTo: billingParty(ctx, o.shootId)?.name ?? null,
     lines: lines.map((l) => ({ id: l.id, itemId: l.itemId, description: l.description, detail: l.detail, quantity: l.quantity, unitCents: l.unitCents, taxable: l.taxable })),
     schedule: installments(sched, paid, today(ctx)),
     payments: payments.map((p) => ({ id: p.id, amountCents: p.amountCents, method: p.method, provider: p.provider, note: p.note, paidAt: p.paidAt })),
@@ -461,6 +464,7 @@ export function publicView(ctx: ServiceContext, token: string) {
     payments: d.payments.map((p) => ({ amountCents: p.amountCents, method: p.method, paidAt: p.paidAt })),
     paymentInstructions: ctx.settings.get("money.paymentInstructions") ?? "",
     contactName: d.contactName,
+    billedTo: d.billedTo,
   };
 }
 

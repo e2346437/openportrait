@@ -145,7 +145,7 @@ function OrderRecord({ order: o, onChanged, onEdit }: { order: OrderDetail; onCh
         <div>
           <h1 className="page-title">{o.title}</h1>
           <p className="muted order-sub">
-            {o.label} for <Link to={`/studio/clients/${o.contactId}`}>{o.contactName}</Link>
+            {o.label} for {o.billedTo ? <>{o.billedTo}, Attn: </> : null}<Link to={`/studio/clients/${o.contactId}`}>{o.contactName}</Link>
             {o.shootId ? (
               <>
                 {" · "}

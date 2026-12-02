@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { and, asc, desc, eq, or, sql } from "drizzle-orm";
 import { tables } from "@openportrait/db";
+import { billingParty } from "./billing-party.js";
 import { displayName, logActivity } from "./contacts.js";
 import { DomainError, linkTo, newId, notFound, type ServiceContext } from "./context.js";
 import { composeEmail, queueEmail } from "./email.js";
@@ -16,7 +17,9 @@ export type ContractRow = typeof contract.$inferSelect;
 
 /** The merge fields a template may use, with what each means. Shown in the editor. */
 export const MERGE_FIELDS: Array<{ key: string; label: string }> = [
-  { key: "client.name", label: "Client's full name" },
+  { key: "client.name", label: "Client's full name, or the company when the shoot is for one" },
+  { key: "client.attn", label: "The person arranging it, for the attention line" },
+  { key: "client.organisation", label: "The company, when the shoot is for one" },
   { key: "client.firstName", label: "Client's first name" },
   { key: "client.email", label: "Client's email" },
   { key: "client.phone", label: "Client's phone" },
@@ -101,15 +104,18 @@ function values(ctx: ServiceContext, c: { contactId: string; shootId?: string | 
   const first = sh ? ctx.db.select({ at: sql<number | null>`min(${shootEvent.startsAt})` }).from(shootEvent).where(eq(shootEvent.shootId, sh.id)).get()?.at : null;
   const od = c.orderId ? ctx.db.select().from(order).where(eq(order.id, c.orderId)).get() : undefined;
   if (c.orderId && !od) throw notFound("That quote or invoice");
+  const party = billingParty(ctx, c.shootId);
   const tz = tzOf(ctx);
   const long = (ms: number) => new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: tz }).format(ms);
   const address = [cl.addressLine1, cl.addressLine2, [cl.city, cl.region].filter(Boolean).join(", "), cl.postalCode, cl.country].filter(Boolean).join(", ");
   const m: Record<string, string | null> = {
-    "client.name": displayName(cl),
+    "client.name": party?.name ?? displayName(cl),
+    "client.attn": party ? displayName(cl) : null,
+    "client.organisation": party?.name ?? null,
     "client.firstname": cl.firstName || null,
     "client.email": cl.email,
     "client.phone": cl.phone,
-    "client.address": address || null,
+    "client.address": party?.address ?? (address || null),
     "studio.name": ctx.settings.get("studio.name") || null,
     "studio.email": ctx.settings.get("studio.email") || null,
     "studio.phone": ctx.settings.get("studio.phone") || null,
@@ -231,6 +237,7 @@ function view(ctx: ServiceContext, c: ContractRow) {
     contactId: c.contactId,
     contactName: cl ? displayName(cl) : "",
     contactEmail: cl?.email ?? null,
+    billedTo: billingParty(ctx, c.shootId)?.name ?? null,
     shootId: c.shootId,
     orderId: c.orderId,
     body: safeRich(c.body),
@@ -324,7 +331,7 @@ export function publicView(ctx: ServiceContext, token: string) {
   // Booking agreements point back to the invoice they were holding, so signing leads straight to paying.
   const inv = c.orderId ? ctx.db.select({ token: order.token, kind: order.kind, status: order.status }).from(order).where(and(eq(order.id, c.orderId), eq(order.requiredContractId, c.id))).get() : null;
   const payUrl = inv && inv.kind === "invoice" && inv.status === "sent" ? linkTo(ctx, `/o/${inv.token}`) : null;
-  return { payUrl, studioName: studioName(ctx), title: v.title, state: v.state, body: v.body, contactName: v.contactName, signedAt: v.signedAt, signerName: v.signerName, countersignedAt: v.countersignedAt, countersignedBy: v.countersignedBy, hasPdf: v.hasPdf, consent: CONSENT };
+  return { payUrl, studioName: studioName(ctx), title: v.title, state: v.state, body: v.body, contactName: v.contactName, billedTo: v.billedTo, signedAt: v.signedAt, signerName: v.signerName, countersignedAt: v.countersignedAt, countersignedBy: v.countersignedBy, hasPdf: v.hasPdf, consent: CONSENT };
 }
 
 export interface SignInput {

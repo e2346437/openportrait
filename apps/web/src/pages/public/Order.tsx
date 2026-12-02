@@ -30,6 +30,7 @@ interface View {
   schedule: Array<{ label: string; amountCents: number; dueDate: string | null; paidCents: number; status: "paid" | "due" | "overdue" }>;
   paymentInstructions: string;
   contactName: string;
+  billedTo: string | null;
   couponCode: string | null;
   couponCents: number;
   credit: { availableCents: number } | null;
@@ -101,8 +102,9 @@ export function OrderViewPage() {
         <div>
           <h1 className="pub-title">{v.title}</h1>
           <p className="muted">
-            {v.label} for {v.contactName}
+            {v.label} for {v.billedTo ?? v.contactName}
           </p>
+          {v.billedTo ? <p className="muted">Attn: {v.contactName}</p> : null}
         </div>
         <StatusChip tone={stateTone(v.state)}>{quote && v.state === "sent" ? "Awaiting your answer" : stateLabel[v.state]}</StatusChip>
       </header>

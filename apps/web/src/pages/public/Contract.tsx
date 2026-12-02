@@ -14,6 +14,7 @@ interface View {
   state: "sent" | "signed" | "countersigned" | "void";
   body: string;
   contactName: string;
+  billedTo: string | null;
   signedAt: string | number | null;
   signerName: string | null;
   countersignedAt: string | number | null;
@@ -53,7 +54,8 @@ export function ContractSignPage() {
       <header className="doc-head">
         <div>
           <h1 className="pub-title">{v.title}</h1>
-          <p className="muted">For {v.contactName}</p>
+          <p className="muted">For {v.billedTo ?? v.contactName}</p>
+          {v.billedTo ? <p className="muted">Attn: {v.contactName}</p> : null}
         </div>
         <StatusChip tone={signed ? "ok" : v.state === "void" ? "bad" : "warn"}>{signed ? "Signed" : v.state === "void" ? "Void" : "Awaiting your signature"}</StatusChip>
       </header>

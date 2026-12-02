@@ -69,7 +69,15 @@ New settings can take 5 minutes to a few hours to take effect.
 
 ### 4. Connect
 
-In **Settings > Email**, choose **Gmail**, paste the client ID and secret, and click **Save**. Then click **Connect Gmail**, sign in, allow **Send email on your behalf**, and you're sent back. **Send a test email** to check it.
+In **Settings > Email**, choose **Gmail** (1), paste the client ID and secret, and click **Save**. Make sure the client ID is the one from the client you created in step 3, not one left over from an earlier project. Then click **Connect Gmail** and sign in with the account you want email to come from.
+
+Google shows an **unverified app** notice. This is expected for your own app: choose **Advanced**, then continue. On the next screen, **tick Send email on your behalf** (1) and click **Continue** (2). The box starts unticked, and without it OpenPortrait can't send.
+
+![Google's permission screen: tick Send email on your behalf, then Continue](img/gmail-10-google-consent.png)
+
+You're sent back to **Settings > Email**, which now reads **Connected** (2) with the address it will send from. Click **Send a test email** (3) to check it. The test goes to that address.
+
+![Settings > Email with Gmail selected, connected, and the test email button](img/gmail-9-email-settings.png)
 
 The Gmail redirect address ends in `/api/studio/gmail/callback`. It is different from Google Calendar's (`/api/studio/google/callback`), so if you use both, add both under **Authorized redirect URIs**.
 
@@ -81,7 +89,7 @@ The Gmail redirect address ends in `/api/studio/gmail/callback`. It is different
 
 | What you see | What it means and what to do |
 |---|---|
-| `redirect_uri_mismatch` on Google's page | The redirect address in Google Cloud doesn't exactly match the one in Settings. Copy it again. |
+| `redirect_uri_mismatch` on Google's page | The redirect address in Google Cloud doesn't exactly match the one in Settings, or the client ID saved in Settings belongs to a different client than the one you added the address to. Copy the address again, and check the client ID in Settings matches the client on Google's **Clients** page. New settings can also take a few minutes to apply. |
 | "Gmail wasn't given permission to send email" | You unticked the send permission on Google's screen. Connect again and leave it ticked. |
 | Connection works for a week, then "Reconnect needed" | The app is still in **Testing**. Publish it (step 2, part 5), then reconnect. |
 | "The Gmail API isn't turned on for your Google Cloud project" | Enable it (step 1, part 2), wait a minute, and try again. |

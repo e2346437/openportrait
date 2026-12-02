@@ -225,7 +225,7 @@ describe("extension mail sender", () => {
     const test = await app!.inject({ method: "POST", url: "/api/studio/email/test", payload: { to: "me@example.com" }, headers: { cookie } });
     expect(test.statusCode).toBe(200);
     expect(g.__sent).toHaveLength(1);
-    expect(g.__sent[0]).toMatchObject({ to: "pat@example.com", subject: "Test email from OpenPortrait" });
+    expect(g.__sent[0]).toMatchObject({ to: "me@example.com", subject: "Test email from OpenPortrait" });
     g.__ready = false;
     expect(await view()).toMatchObject({ configured: false });
   });

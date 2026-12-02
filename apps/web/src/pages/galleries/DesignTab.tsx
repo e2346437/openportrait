@@ -16,7 +16,9 @@ type Target = { kind: "gallery" } | { kind: "set"; id: string };
 
 /** Cover photo, focal point and presentation (docs/GALLERIES.md section 6.2a). */
 export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }) {
-  const { gallery: g, sets, photos } = data;
+  const { gallery: g, photos } = data;
+  // A folder whose photos have all left the folder isn't offered: clients never see it either.
+  const sets = data.sets.filter((s) => photos.some((p) => p.setId === s.id && p.state !== "missing"));
   const design = g.design;
   const ready = photos.filter((p) => p.state === "ready" && !p.hidden);
   const [target, setTarget] = useState<Target>({ kind: "gallery" });

@@ -60,7 +60,8 @@ export function EmailSettingsPage() {
   }, [data?.host, data?.port, data?.security, data?.user, data?.fromName, data?.fromAddress, data?.replyTo]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = useSubmit(() => api("/email", { method: "PUT", body: { ...f, port: Number(f.port), ...(f.password ? { password: f.password } : {}) } }));
-  const test = useSubmit(() => api<{ to: string }>("/email/test", { method: "POST" }));
+  const [testTo, setTestTo] = useState("");
+  const test = useSubmit(() => api<{ to: string }>("/email/test", { method: "POST", body: { to: testTo.trim() || undefined } }));
 
   if (error && !data) return <Callout tone="bad" title="Couldn't load email settings">{error}</Callout>;
   if (!data) return <Spinner label="Loading" />;
@@ -110,12 +111,15 @@ export function EmailSettingsPage() {
               <b>{m.label}</b>
               <small>{m.id === "smtp" ? "Any email provider, with an app password." : m.id === "Gmail" ? "Sign in with Google. No app password." : "Sign in with Microsoft."}</small>
               <span>
-                <StatusChip tone={active === m.id && m.ready ? "ok" : m.ready ? "neutral" : "warn"}>{active === m.id && m.ready ? "Sending now" : m.ready ? "Ready" : "Not connected"}</StatusChip>
+                <StatusChip tone={m.ready ? "ok" : "warn"}>{m.ready ? "Connected" : "Not connected"}</StatusChip>
               </span>
             </label>
           ))}
         </fieldset>
         {chosenNotReady ? <Callout tone="warn">{data.provider === "smtp" ? "Add your server details below." : `${data.provider} is chosen but isn't connected, so email isn't being sent. Connect it, or pick another option.`}</Callout> : null}
+        <Field label="Send a test email to" hint="Leave blank to send it to your own sign-in address.">
+          {(p) => <TextInput {...p} type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={testTo} onChange={(e) => setTestTo(e.target.value)} />}
+        </Field>
         <div className="form-actions">
           {viewBox?.ready && active !== view ? (
             <Button variant="primary" onClick={useThis}>Use {viewBox.label}</Button>
@@ -184,7 +188,7 @@ export function EmailSettingsPage() {
       </Panel>
       ) : null}
 
-      <Panel title="Recent emails" description="The last 20 messages OpenPortrait sent." flush>
+      <Panel title="Recent emails" description="The latest 50 messages OpenPortrait sent, including test emails." flush>
         {data.recent.length === 0 ? (
           <EmptyState icon="mail" title="Nothing sent yet">Booking confirmations and inquiry replies will show up here.</EmptyState>
         ) : (
@@ -193,7 +197,7 @@ export function EmailSettingsPage() {
               <li key={m.id}>
                 <StatusChip tone={m.status === "sent" ? "ok" : m.status === "failed" ? "bad" : "neutral"}>{m.status}</StatusChip>
                 <span className="mail-what">
-                  <b>{m.subject}</b>
+                  <b>{m.subject}{m.kind === "test" ? " (test)" : ""}</b>
                   <small>
                     {m.toAddress}
                     {m.error ? ` · ${m.error}` : ""}

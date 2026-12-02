@@ -49,7 +49,7 @@ export async function bookingRoutes(app: FastifyInstance) {
   const id = (req: { params: unknown }) => (req.params as { id: string }).id;
 
   // ---- email ----
-  app.get("/email", { preHandler: requireOwner }, async (req) => ({ ...email.emailSettingsView(app.ctx.settings), recent: email.recentEmails(ctx(req), 20) }));
+  app.get("/email", { preHandler: requireOwner }, async (req) => ({ ...email.emailSettingsView(app.ctx.settings), recent: email.recentEmails(ctx(req), 50) }));
   app.put("/email", { preHandler: requireOwner }, async (req, reply) => {
     const body = parse(EmailBody, req.body, reply);
     if (!body) return;
@@ -63,7 +63,9 @@ export async function bookingRoutes(app: FastifyInstance) {
     return email.emailSettingsView(app.ctx.settings);
   });
   app.post("/email/test", { preHandler: requireOwner, config: { rateLimit: { max: 10, timeWindow: "1 minute" } } }, async (req, reply) => {
-    const to = req.user?.email;
+    const body = parse(z.object({ to: z.string().trim().email().max(254).optional() }), req.body ?? {}, reply);
+    if (!body) return;
+    const to = body.to ?? req.user?.email;
     if (!to) return reply.code(400).send({ error: "invalid", message: "No address to send to." });
     const res = await email.sendTestEmail(ctx(req), to);
     return res.ok ? { ok: true, to } : reply.code(502).send({ error: "email_failed", message: res.message });

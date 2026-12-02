@@ -82,6 +82,25 @@ describe("choosing the mailbox", () => {
     }
   });
 
+  it("sends a test email to the chosen address and records it in the email log", async () => {
+    const { recentEmails } = await import("../src/domain/email.js");
+    const ctx = { db: app.ctx.db, settings: app.ctx.settings, config: app.ctx.config, actorId: null };
+    const sent: string[] = [];
+    const ms = { label: "Fake", ready: () => true, send: async (m: { to: string }) => void sent.push(m.to) };
+    mailSenders.push(ms as never);
+    try {
+      app.ctx.settings.set("email.provider", "Fake");
+      expect(await sendTestEmail(ctx, "friend@example.com")).toEqual({ ok: true });
+      expect(sent).toEqual(["friend@example.com"]);
+      expect(recentEmails(ctx, 5)).toMatchObject([{ toAddress: "friend@example.com", kind: "test", status: "sent" }]);
+      ms.send = async () => { throw Object.assign(new Error("no"), { code: "EAUTH" }); };
+      expect(await sendTestEmail(ctx, "friend@example.com")).toMatchObject({ ok: false });
+      expect(recentEmails(ctx, 5)[0]).toMatchObject({ kind: "test", status: "failed" });
+    } finally {
+      mailSenders.splice(mailSenders.indexOf(ms as never), 1);
+    }
+  });
+
   it("rejects choosing a mailbox that doesn't exist", async () => {
     const { saveMailboxChoice } = await import("../src/domain/email.js");
     expect(() => saveMailboxChoice({ db: app.ctx.db, settings: app.ctx.settings, config: app.ctx.config, actorId: null }, "Nope")).toThrow();

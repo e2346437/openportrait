@@ -256,26 +256,28 @@ export function registerEmailJob(settings: () => Settings) {
   defineJob("email.send", async (p: { id: string }, { db }) => deliver(db, settings(), p.id), { maxAttempts: 4 });
 }
 
-/** Sends one now and waits, so the settings screen can show the real error. */
+/** Sends one now and waits, so the settings screen can show the real error. It is logged like any other email. */
 export async function sendTestEmail(ctx: ServiceContext, to: string): Promise<{ ok: true } | { ok: false; message: string }> {
   const { outside, smtp: config, config: saved } = resolveMailbox(ctx.settings);
   if (!config && !outside) throw new DomainError("not_configured", "The email option you chose isn't connected yet. Finish setting it up first.");
+  const subject = "Test email from OpenPortrait";
+  const text = "This is a test. If you're reading it, OpenPortrait can send email.";
+  const id = crypto.randomUUID();
+  ctx.db.insert(emailLog).values({ id, toAddress: to, subject, bodyText: text, kind: "test", status: "sending" }).run();
   try {
     if (outside) {
-      await outside.send({ fromName: saved?.fromName || ctx.settings.get("studio.name") || "", to, subject: "Test email from OpenPortrait", text: "This is a test. If you're reading it, OpenPortrait can send email." });
-      return { ok: true };
+      await outside.send({ fromName: saved?.fromName || ctx.settings.get("studio.name") || "", to, subject, text });
+    } else {
+      if (!config) throw new Error("Email isn't set up.");
+      await factory(config).sendMail({ from: { name: config.fromName, address: config.fromAddress }, to, replyTo: config.replyTo || undefined, messageId: messageIdFor(id, config.fromAddress), subject, text });
     }
-    if (!config) throw new Error("Email isn't set up.");
-    await factory(config).sendMail({
-      from: { name: config.fromName, address: config.fromAddress },
-      to,
-      replyTo: config.replyTo || undefined,
-      subject: "Test email from OpenPortrait",
-      text: "This is a test. If you're reading it, OpenPortrait can send email.",
-    });
+    ctx.db.update(emailLog).set({ status: "sent", sentAt: new Date(), error: null }).where(eq(emailLog.id, id)).run();
     return { ok: true };
   } catch (err) {
-    return { ok: false, message: friendlyEmailError(err) };
+    const message = friendlyEmailError(err);
+    const sure = notDeliveredForSure(err);
+    ctx.db.update(emailLog).set({ status: sure ? "failed" : "unconfirmed", error: message }).where(eq(emailLog.id, id)).run();
+    return { ok: false, message };
   }
 }
 

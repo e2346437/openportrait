@@ -66,7 +66,7 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
           title={set ? `Folder cover: ${set.name}` : "Gallery cover"}
           description={
             set
-              ? "The photo clients see at the top of this folder. Pick one from this folder, then click or drag on it to choose the point that stays in view when it's cropped. The gallery cover is not shown here."
+              ? "The photo clients see at the top of this folder, in the same size and layout as the gallery cover. Pick one from this folder, then click or drag on it to choose the point that stays in view when it's cropped. The gallery cover is not shown here."
               : multi
                 ? "The photo at the top of the gallery. Pick any photo from any folder, then click or drag on it to choose the point that stays in view when it's cropped. Each folder can have its own cover too."
                 : "Pick the photo, then click or drag on it to choose the point that stays in view when it's cropped for the cover and phones."
@@ -123,12 +123,12 @@ export function DesignTab({ data, patch }: { data: GalleryDetail; patch: Patch }
           {usingFirst ? <p className="hint">No cover chosen, so clients see the first photo{set ? " in this folder" : ""}. Pick one below to change it.</p> : null}
           <div className="crops" aria-label="How the cover crops">
             <div className="crop">
-              <div style={{ aspectRatio: set ? "16 / 5" : "16 / 7", ...bg(cover?.preview) }} />
-              <span>{set ? "Banner on desktop" : "Cover on desktop"}</span>
+              <div style={{ aspectRatio: "20 / 9", ...bg(cover?.preview) }} />
+              <span>Cover on desktop</span>
             </div>
             <div className="crop">
               <div style={{ aspectRatio: "4 / 3", ...bg(cover?.preview) }} />
-              <span>{set ? "Folder banner" : "Folder card"}</span>
+              <span>Folder card</span>
             </div>
             <div className="crop">
               <div style={{ aspectRatio: "9 / 16", ...bg(cover?.preview) }} />

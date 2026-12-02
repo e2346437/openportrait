@@ -77,7 +77,7 @@ export function ContractPage() {
   return (
     <div className="stack">
       {back}
-      <PageHeader title={c.title} description={<>For <Link to={`/studio/clients/${c.contactId}`}>{c.contactName}</Link></>} actions={<StatusChip tone={contractTone(c.state)}>{contractLabel[c.state]}</StatusChip>} />
+      <PageHeader title={c.title} description={<>For {c.billedTo ? <>{c.billedTo}, Attn: </> : null}<Link to={`/studio/clients/${c.contactId}`}>{c.contactName}</Link></>} actions={<StatusChip tone={contractTone(c.state)}>{contractLabel[c.state]}</StatusChip>} />
       <div className="split">
         <div className="stack">
           {draft ? (

@@ -6,6 +6,7 @@ export interface ContractSummary {
   state: ContractState;
   contactId: string;
   contactName: string;
+  billedTo: string | null;
   shootId: string | null;
   sentAt: string | number | null;
   signedAt: string | number | null;

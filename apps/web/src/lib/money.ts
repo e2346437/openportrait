@@ -39,6 +39,7 @@ export interface OrderSummary {
   title: string;
   contactId: string;
   contactName: string;
+  billedTo: string | null;
   shootId: string | null;
   state: OrderState;
   totalCents: number;

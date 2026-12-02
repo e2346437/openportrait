@@ -3,7 +3,7 @@
 .client.t-light { --g-bg: #fbfaf7; --g-ink: #1b1a17; --g-ink-2: #5b564d; --g-line: #e6e0d5; --g-tile: #ece7de; color-scheme: light; }
 .client.t-dark { --g-bg: #100f0e; --g-ink: #f1ebe0; --g-ink-2: #a69d8f; --g-line: #2a2723; --g-tile: #1d1b18; color-scheme: dark; }
 .client.boot { display: grid; place-items: center; }
-.client.f-sans .cover h1, .client.f-sans .gname b, .client.f-sans .setcard b, .client.f-sans .banner h1, .client.f-sans .banner h2 { font-family: var(--sans); font-weight: 600; letter-spacing: -0.03em; }
+.client.f-sans .cover h1, .client.f-sans .gname b, .client.f-sans .setcard b { font-family: var(--sans); font-weight: 600; letter-spacing: -0.03em; }
 .client .btn { text-decoration: none; }
 .preview-bar { display: flex; gap: 8px; align-items: center; justify-content: center; padding: 8px 16px; background: var(--info-soft); color: var(--info); font-size: 13px; font-weight: 600; position: sticky; top: 0; z-index: 40; }
 .cmsg { display: grid; place-items: center; text-align: center; padding: 24px; }
@@ -66,21 +66,13 @@
   .gbtn { padding: 0 10px; }
 }
 
-/* Set cards and banners */
+/* Set cards */
 .setcards { max-width: 1400px; margin: 0 auto; padding: var(--s5) max(16px, env(safe-area-inset-right)) var(--s7) max(16px, env(safe-area-inset-left)); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px; }
 .setcard { border: 0; background: none; padding: 0; text-align: left; color: var(--g-ink); display: flex; flex-direction: column; gap: 12px; }
 .setcard .sc-img { aspect-ratio: 4 / 3; background: var(--g-tile) center / cover no-repeat; border-radius: 2px; transition: filter 0.2s; }
 .setcard:hover .sc-img { filter: brightness(1.06); }
 .setcard b { font: 400 26px/1.1 var(--serif); }
 .setcard span { font-size: 13px; color: var(--g-ink-2); letter-spacing: 0.04em; }
-.banner { position: relative; height: clamp(220px, 40vh, 440px); background: #2a2622 center / cover no-repeat; display: flex; align-items: flex-end; color: #fbf8f2; }
-.banner-img { position: absolute; inset: 0; background: #2a2622 center / cover no-repeat; }
-.banner::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(12, 11, 10, 0) 30%, rgba(12, 11, 10, 0.6)); }
-.banner-in { position: relative; z-index: 1; width: 100%; max-width: 1400px; margin: 0 auto; padding: 0 max(16px, env(safe-area-inset-right)) 22px max(16px, env(safe-area-inset-left)); display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-.banner h1, .banner h2 { font: 400 clamp(32px, 4.5vw, 56px) / 1 var(--serif); letter-spacing: -0.01em; }
-.banner h1 { margin: 0 0 8px; text-wrap: balance; }
-.banner p { font-size: 13px; letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.9; }
-.banner button { color: #fbf8f2; background: none; border: 0; font-size: 14px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
 
 /* Photo grids */
 .jgrid, .mgrid { max-width: 1400px; margin: 0 auto; padding: 16px max(16px, env(safe-area-inset-right)) var(--s7) max(16px, env(safe-area-inset-left)); }
@@ -264,3 +256,7 @@ section.next { border-top: 1px solid var(--g-line); padding: var(--s7) max(16px,
 .dp-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
 .dp .tiles, .dp > div { max-width: 1400px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
 @media (prefers-reduced-motion: reduce) { .dp-thumb { transition: none; } }
+
+.hero-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px; padding: 6px 0; background: none; border: 0; color: inherit; font: 600 14px/1 var(--sans); letter-spacing: 0.02em; opacity: 0.92; cursor: pointer; }
+.hero-back:hover { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
+.hero-back svg { width: 16px; height: 16px; }

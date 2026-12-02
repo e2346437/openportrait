@@ -90,8 +90,13 @@ export function ShootDetailPage() {
           <h1 style={{ overflowWrap: "anywhere" }}>{shoot.subject}</h1>
           <div className="facts">
             <span>{shoot.shootType.name}</span>
+            {shoot.organisation ? (
+              <span>
+                <Icon name="users" /> {shoot.organisation.name}
+              </span>
+            ) : null}
             <Link to={`/studio/clients/${shoot.primary.id}`}>
-              <Icon name="user" /> {shoot.primary.name}
+              <Icon name="user" /> {shoot.organisation ? `Arranged by ${shoot.primary.name}` : shoot.primary.name}
             </Link>
             {hasDate ? (
               <span>

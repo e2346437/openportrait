@@ -144,7 +144,7 @@ export async function crmRoutes(app: FastifyInstance) {
   });
   app.post("/shoots", async (req, reply) => {
     const body = parse(
-      z.object({ primaryContactId: z.string(), shootTypeId: z.string(), subject: optText(200), kind: z.enum(["single", "group_day"]).optional(), events: z.array(EventBody).max(10).optional(), notes: optText(NOTE_MAX + 1) }),
+      z.object({ primaryContactId: z.string(), shootTypeId: z.string(), subject: optText(200), kind: z.enum(["single", "group_day"]).optional(), householdId: z.string().nullish(), subjects: z.array(z.object({ name: text(120).optional(), email: optText(254), contactId: z.string().optional() })).max(50).optional(), events: z.array(EventBody).max(10).optional(), notes: optText(NOTE_MAX + 1) }),
       req.body,
       reply,
     );

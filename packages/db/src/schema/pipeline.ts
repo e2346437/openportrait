@@ -66,6 +66,8 @@ export const shoot = sqliteTable(
       .notNull()
       .references(() => contact.id),
     leadId: text(),
+    /** The family or company this shoot is for, when it is not just one person. Billed to by name, with the primary contact as the attention line. */
+    householdId: text(),
     /** Folder under the galleries share, relative to it. Stored once and never silently changed. */
     folderPath: text(),
     /** A group day (headshot block, mini-session day) is a parent; each person or family on it is a child pointing here. */

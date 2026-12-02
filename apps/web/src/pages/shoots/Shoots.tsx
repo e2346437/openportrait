@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { Button, Callout, Dialog, EmptyState, Field, Icon, PageHeader, Panel, StatusChip, TextInput, useToast } from "@openportrait/ui";
 import { ContactPicker, type PickedContact } from "../../components/ContactPicker.js";
+import { OrganisationPicker, type PickedOrganisation } from "../../components/OrganisationPicker.js";
+import { SubjectList, type SubjectDraft } from "../../components/SubjectList.js";
 import { api } from "../../lib/api.js";
 import { useSession } from "../../lib/session.js";
 import { formatDate, formatTime, ms, zonedToMs } from "../../lib/time.js";
@@ -152,6 +154,9 @@ export function DateBlock({ at, tz }: { at: string | number | null; tz: string }
 export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }: { open: boolean; presetContactId?: string; tz: string; onClose: () => void; onCreated: (s: ShootDetail, folderError: string | null) => void }) {
   const toast = useToast();
   const [contact, setContact] = useState<PickedContact | null>(null);
+  const [kind, setKind] = useState<"person" | "family" | "company">("person");
+  const [org, setOrg] = useState<PickedOrganisation | null>(null);
+  const [subjects, setSubjects] = useState<SubjectDraft[]>([]);
   const [typeId, setTypeId] = useState("");
   const [subject, setSubject] = useState("");
   const [start, setStart] = useState("");
@@ -167,7 +172,7 @@ export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }
   const { busy, error, fieldErrors, submit } = useSubmit(() => {
     const startsAt = start ? zonedToMs(start, tz) : NaN;
     const events = Number.isFinite(startsAt) ? [{ startsAt, endsAt: startsAt + Number(minutes || 60) * 60_000, location: location || undefined }] : [];
-    return api<{ shoot: ShootDetail; folderError: string | null }>("/shoots", { body: { primaryContactId: contact?.id, shootTypeId: typeId, subject: subject || undefined, events } });
+    return api<{ shoot: ShootDetail; folderError: string | null }>("/shoots", { body: { primaryContactId: contact?.id, shootTypeId: typeId, subject: subject || undefined, events, householdId: kind === "person" ? undefined : org?.id, subjects: kind === "person" ? undefined : subjects.map((x) => ({ name: x.name, email: x.email || undefined })) } });
   });
 
   const go = async (e: FormEvent) => {
@@ -177,6 +182,9 @@ export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }
     if (res.folderError) toast("Shoot created, but its folder couldn't be made yet.", "bad");
     else toast("Shoot created");
     setContact(null);
+    setOrg(null);
+    setSubjects([]);
+    setKind("person");
     setTypeId("");
     setSubject("");
     setStart("");
@@ -195,7 +203,7 @@ export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" type="submit" form="shoot-form" loading={busy} disabled={!contact || !typeId}>
+          <Button variant="primary" type="submit" form="shoot-form" loading={busy} disabled={!contact || !typeId || (kind !== "person" && !org)}>
             Create shoot
           </Button>
         </>
@@ -207,9 +215,39 @@ export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }
             <Callout tone="bad">{error}</Callout>
           </div>
         ) : null}
-        <div className="span-2">
-          <ContactPicker value={contact} onChange={setContact} label="Client" />
-        </div>
+        {!presetContactId ? (
+          <div className="span-2 field">
+            <span className="label" id="kind-label">
+              Who is this for?
+            </span>
+            <div className="seg wide" role="radiogroup" aria-labelledby="kind-label">
+              {(["person", "family", "company"] as const).map((k) => (
+                <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => setKind(k)}>
+                  {k === "person" ? "Person" : k === "family" ? "Family" : "Company"}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {kind !== "person" ? (
+          <div className="span-2">
+            <OrganisationPicker kind={kind} value={org} onChange={setOrg} />
+          </div>
+        ) : null}
+        {kind === "person" || org ? (
+          <div className="span-2">
+            <ContactPicker value={contact} onChange={setContact} label={kind === "person" ? "Client" : "Who is arranging this?"} />
+          </div>
+        ) : null}
+        {kind !== "person" && org && contact ? (
+          <div className="span-2">
+            <SubjectList
+              value={subjects}
+              onChange={setSubjects}
+              hint={kind === "family" ? `Leave empty to photograph ${contact.name}. Press Enter to add each person.` : `Leave empty if it is ${contact.name}. Press Enter to add each person.`}
+            />
+          </div>
+        ) : null}
         <Field label="Type of shoot" error={fieldErrors.shootTypeId}>
           {(p) => (
             <select {...p} className="input" value={typeId} onChange={(e) => setTypeId(e.target.value)}>
@@ -222,9 +260,11 @@ export function NewShootDialog({ open, presetContactId, tz, onClose, onCreated }
             </select>
           )}
         </Field>
-        <Field label="Who's being photographed" hint={contact ? `Leave blank to use ${contact.name}.` : "Used in the folder name."}>
-          {(p) => <TextInput {...p} autoComplete="off" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} placeholder={contact?.name} />}
-        </Field>
+        {kind === "person" ? (
+          <Field label="Who's being photographed" hint={contact ? `Leave blank to use ${contact.name}.` : "Used in the folder name."}>
+            {(p) => <TextInput {...p} autoComplete="off" value={subject} maxLength={200} onChange={(e) => setSubject(e.target.value)} placeholder={contact?.name} />}
+          </Field>
+        ) : null}
         <Field label="Starts" hint="In your studio's time zone. Optional for now.">
           {(p) => <TextInput {...p} type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />}
         </Field>

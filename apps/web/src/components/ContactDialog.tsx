@@ -39,6 +39,8 @@ export function ContactDialog({
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    // This dialog can sit inside another form (new shoot); its submit must not reach that form.
+    e.stopPropagation();
     const saved = await submit();
     if (!saved) return;
     const name = saved.name ?? (`${saved.firstName ?? ""} ${saved.lastName ?? ""}`.trim() || saved.company || saved.email || "Contact");

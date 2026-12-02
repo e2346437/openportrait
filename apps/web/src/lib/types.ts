@@ -156,6 +156,7 @@ export interface ShootDetail {
   showOnMaster: boolean;
   headcount: number;
   parent: { id: string; subject: string } | null;
+  organisation: { id: string; name: string; kind: "family" | "company" } | null;
   children: GroupDayChild[];
   shootType: { id: string; name: string; folderLabel: string };
   primary: { id: string; name: string; email: string | null; phone: string | null };

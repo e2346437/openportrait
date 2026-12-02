@@ -22,7 +22,7 @@ import {
   type FolderValues,
 } from "./folders.js";
 
-const { shoot, shootEvent, shootContact, shootType, contact } = tables;
+const { shoot, shootEvent, shootContact, shootType, contact, household } = tables;
 
 export const SHOOT_STATUSES = ["booked", "shot", "editing", "delivered", "complete", "cancelled"] as const;
 export type ShootStatus = (typeof SHOOT_STATUSES)[number];
@@ -181,6 +181,7 @@ export function getShoot(ctx: ServiceContext, id: string) {
     events,
     contacts: others,
     children: row.kind === "group_day" ? listChildren(ctx, id) : [],
+    organisation: row.householdId ? (ctx.db.select({ id: household.id, name: household.name, kind: household.kind }).from(household).where(eq(household.id, row.householdId)).get() ?? null) : null,
     parent: row.parentId ? (ctx.db.select({ id: shoot.id, subject: shoot.subject }).from(shoot).where(eq(shoot.id, row.parentId)).get() ?? null) : null,
     folder: row.folderPath ? { path: row.folderPath, exists: folderExists, rawSubdir: fs_.rawSubdir, deliverySubdir: fs_.deliverySubdir } : null,
   };
@@ -190,17 +191,35 @@ export function getShoot(ctx: ServiceContext, id: string) {
 
 export function createShoot(
   ctx: ServiceContext,
-  input: { primaryContactId: string; shootTypeId: string; subject?: string; leadId?: string | null; events?: EventInput[]; notes?: string | null; kind?: "single" | "group_day" },
+  input: {
+    primaryContactId: string;
+    shootTypeId: string;
+    subject?: string;
+    leadId?: string | null;
+    events?: EventInput[];
+    notes?: string | null;
+    kind?: "single" | "group_day";
+    /** The family or company this is for. */
+    householdId?: string | null;
+    /** The people being photographed, when that is not just the main contact. */
+    subjects?: SubjectInput[];
+  },
 ) {
   const primary = ctx.db.select().from(contact).where(eq(contact.id, input.primaryContactId)).get();
   if (!primary) throw notFound("Contact");
   const type = ctx.db.select().from(shootType).where(and(eq(shootType.id, input.shootTypeId), isNull(shootType.archivedAt))).get();
   if (!type) throw new DomainError("invalid", "Choose a shoot type.");
   for (const e of input.events ?? []) checkEvent(e);
+  const orgId = input.householdId || null;
+  if (orgId && !ctx.db.select({ id: household.id }).from(household).where(eq(household.id, orgId)).get()) throw notFound("Family or company");
+  // Resolved once, so a subject typed without an email is not made twice.
+  const everyone = [...new Map((input.subjects ?? []).map((x) => resolveSubject(ctx, x)).map((p) => [p.id, p])).values()];
+  const subjectPeople = everyone.filter((p) => p.id !== primary.id);
   const id = newId();
-  const subject = input.subject?.trim() || displayName(primary);
+  const subject = input.subject?.trim() || subjectLabel(everyone.map((p) => displayName(p))) || displayName(primary);
   ctx.db.transaction((tx) => {
-    tx.insert(shoot).values({ id, subject, kind: input.kind ?? "single", shootTypeId: type.id, primaryContactId: primary.id, leadId: input.leadId ?? null, notes: cleanNotes(input.notes) }).run();
+    tx.insert(shoot).values({ id, subject, kind: input.kind ?? "single", shootTypeId: type.id, primaryContactId: primary.id, householdId: orgId, leadId: input.leadId ?? null, notes: cleanNotes(input.notes) }).run();
+    for (const p of subjectPeople) tx.insert(shootContact).values({ shootId: id, contactId: p.id, role: "subject" }).onConflictDoNothing().run();
     for (const e of input.events ?? []) tx.insert(shootEvent).values(eventValues(id, e)).run();
   });
   logActivity(ctx, { contactId: primary.id, shootId: id, leadId: input.leadId ?? null, kind: "shoot.created", summary: `${type.name} shoot booked for ${subject}` });
@@ -208,6 +227,34 @@ export function createShoot(
   applyTypeTasks(ctx, id);
   autoSendForShoot(ctx, id);
   return { shoot: getShoot(ctx, id), folderError };
+}
+
+export interface SubjectInput {
+  name?: string;
+  email?: string | null;
+  contactId?: string;
+}
+
+/** Finds or makes the person being photographed. People are matched on email, never merged silently. */
+function resolveSubject(ctx: ServiceContext, s: SubjectInput) {
+  if (s.contactId) {
+    const c = ctx.db.select().from(contact).where(eq(contact.id, s.contactId)).get();
+    if (!c) throw notFound("Contact");
+    return c;
+  }
+  const name = (s.name ?? "").trim();
+  if (!name) throw new DomainError("invalid", "Who is being photographed? Add a name.");
+  if (name.length > 120) throw new DomainError("invalid", "That name is too long.");
+  const email = s.email?.trim().toLowerCase() || null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new DomainError("invalid", `"${s.email}" doesn't look like an email address.`);
+  return (email ? findByEmail(ctx, email) : null) ?? createContact(ctx, { ...splitName(name), email, source: "shoot subject" });
+}
+
+/** "Jake Sample", "Jake Sample & Ana Lee", "Jake Sample + 2 more". */
+export function subjectLabel(names: string[]): string {
+  const n = names.map((x) => x.trim()).filter(Boolean);
+  if (n.length <= 2) return n.join(" & ");
+  return `${n[0]} + ${n.length - 1} more`;
 }
 
 function checkEvent(e: EventInput) {

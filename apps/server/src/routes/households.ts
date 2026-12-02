@@ -11,11 +11,32 @@ export async function householdRoutes(app: FastifyInstance) {
   app.addHook("preHandler", requireUser);
   const id = (req: { params: unknown }) => (req.params as { id: string }).id;
 
+  const Fields = {
+    email: z.string().trim().max(254).nullish(),
+    phone: z.string().trim().max(60).nullish(),
+    addressLine1: z.string().trim().max(200).nullish(),
+    addressLine2: z.string().trim().max(200).nullish(),
+    city: z.string().trim().max(120).nullish(),
+    region: z.string().trim().max(120).nullish(),
+    postalCode: z.string().trim().max(40).nullish(),
+    country: z.string().trim().max(80).nullish(),
+    notes: z.string().trim().max(4000).nullish(),
+  };
+  app.get("/households", async (req) => {
+    const q = req.query as { q?: string; kind?: string };
+    return { items: households.searchHouseholds(ctx(req), q.q ?? "", q.kind === "company" || q.kind === "family" ? q.kind : undefined) };
+  });
+  app.post("/households", async (req, reply) => {
+    const b = parse(z.object({ name: z.string().max(120), kind: z.enum(["family", "company"]).optional(), ...Fields }), req.body, reply);
+    if (!b) return;
+    return reply.code(201).send(households.createHousehold(ctx(req), b));
+  });
+  app.put("/households/:id/members/:contactId", async (req) => households.addToHousehold(ctx(req), (req.params as { contactId: string }).contactId, id(req)));
   app.get("/households/:id", async (req) => households.getHousehold(ctx(req), id(req)));
   app.patch("/households/:id", async (req, reply) => {
-    const b = parse(z.object({ name: z.string().max(120) }), req.body, reply);
+    const b = parse(z.object({ name: z.string().max(120).optional(), kind: z.enum(["family", "company"]).optional(), ...Fields }), req.body, reply);
     if (!b) return;
-    return households.renameHousehold(ctx(req), id(req), b.name);
+    return households.updateHousehold(ctx(req), id(req), b);
   });
   app.put("/contacts/:id/household", async (req, reply) => {
     const b = parse(z.object({ withContactId: z.string().min(1) }), req.body, reply);

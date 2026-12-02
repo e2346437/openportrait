@@ -8,6 +8,17 @@ const now = sql`(unixepoch('subsec') * 1000)`;
 export const household = sqliteTable("household", {
   id: text().primaryKey(),
   name: text().notNull(),
+  /** `family` (the default, and what every household made before this column was) or `company`. */
+  kind: text({ enum: ["family", "company"] }).notNull().default("family"),
+  email: text(),
+  phone: text(),
+  addressLine1: text(),
+  addressLine2: text(),
+  city: text(),
+  region: text(),
+  postalCode: text(),
+  country: text(),
+  notes: text(),
   createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
 });
 

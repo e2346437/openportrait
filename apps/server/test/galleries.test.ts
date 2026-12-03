@@ -797,3 +797,22 @@ describe("photos moved out of the folder", () => {
     expect(res.photos.map((p: { filename: string }) => p.filename).sort()).toEqual(["a.jpg", "b.jpg"]);
   });
 });
+
+describe("folder covers", () => {
+  it("keeps a folder's chosen cover after saving, reloading and rescanning", async () => {
+    for (const set of ["4x5 Crop", "Square Crop"]) {
+      await jpeg(path.join(share, `Headshots/${set}/a.jpg`), red);
+      await jpeg(path.join(share, `Headshots/${set}/b.jpg`), blue);
+    }
+    const { id, detail } = await galleryFromShare();
+    const square = detail.sets.find((s: { name: string }) => s.name === "Square Crop");
+    const second = detail.photos.filter((p: { setId: string }) => p.setId === square.id).find((p: { filename: string }) => p.filename === "b.jpg");
+    const res = await studio("PATCH", `/galleries/${id}/sets/${square.id}`, { coverPhotoId: second.id, coverFocalX: 50, coverFocalY: 50 });
+    expect(res.statusCode).toBe(200);
+    const coverOf = async () => (await studio("GET", `/galleries/${id}`)).json().sets.find((s: { id: string }) => s.id === square.id).coverPhotoId;
+    expect(await coverOf()).toBe(second.id);
+    await studio("POST", `/galleries/${id}/rescan`);
+    await app.ctx.jobs.drain();
+    expect(await coverOf()).toBe(second.id);
+  });
+});

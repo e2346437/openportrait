@@ -135,3 +135,18 @@ export function leaveHousehold(ctx: ServiceContext, contactId: string) {
   dropIfEmpty(ctx, me.householdId);
   return { ok: true };
 }
+
+/** Companies and families for the Clients list: name, how many active people, and the first few of them. */
+export function listOrganisations(ctx: ServiceContext, query: { q?: string; kind?: HouseholdKind; limit?: number } = {}) {
+  const limit = Math.min(Math.max(query.limit ?? 50, 1), 200);
+  const term = (query.q ?? "").trim().replace(/[\\%_]/g, (m) => `\\${m}`);
+  const conds = [term ? sql`${household.name} like ${`%${term}%`} escape '\\'` : sql`1=1`, ...(query.kind ? [eq(household.kind, query.kind)] : [])];
+  const where = and(...conds);
+  const total = ctx.db.select({ n: sql<number>`count(*)` }).from(household).where(where).get()?.n ?? 0;
+  const rows = ctx.db.select().from(household).where(where).orderBy(asc(sql`lower(${household.name})`)).limit(limit).all();
+  const items = rows.map((h) => {
+    const members = ctx.db.select().from(contact).where(and(eq(contact.householdId, h.id), isNull(contact.archivedAt))).orderBy(asc(contact.firstName), asc(contact.lastName)).all();
+    return { id: h.id, name: h.name, kind: h.kind, email: h.email, phone: h.phone, memberCount: members.length, members: members.slice(0, 3).map((m) => ({ id: m.id, name: displayName(m) })) };
+  });
+  return { total, items };
+}

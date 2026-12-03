@@ -1310,3 +1310,7 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .tidy-row > span:not(.chip) { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.35; }
 .tidy-row > .chip { flex: none; }
 .tidy-row small { color: var(--ink-3); overflow-wrap: anywhere; }
+
+/* Company rows on the Clients list use a building mark instead of initials. */
+.avatar.company-mark { border-radius: var(--r); background: var(--surface-3); color: var(--ink-2); }
+.avatar.company-mark .i { width: 18px; height: 18px; }

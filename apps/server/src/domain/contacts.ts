@@ -89,6 +89,8 @@ export interface ContactQuery {
   q?: string;
   tag?: string;
   archived?: boolean;
+  /** Only people who belong to a company, or only people in a family. */
+  kind?: "company" | "family";
   limit?: number;
   offset?: number;
 }
@@ -118,11 +120,21 @@ export function listContacts(ctx: ServiceContext, query: ContactQuery = {}) {
   if (query.tag) {
     conditions.push(sql`${contact.id} in (select ${contactTag.contactId} from ${contactTag} join ${tag} on ${tag.id} = ${contactTag.tagId} where ${tag.name} = ${query.tag} collate nocase)`);
   }
+  if (query.kind) conditions.push(sql`${contact.householdId} in (select ${household.id} from ${household} where ${household.kind} = ${query.kind})`);
   const where = and(...conditions);
   const total = ctx.db.select({ n: count() }).from(contact).where(where).get()?.n ?? 0;
   const rows = ctx.db.select().from(contact).where(where).orderBy(asc(sql`lower(${contact.lastName})`), asc(sql`lower(${contact.firstName})`)).limit(limit).offset(offset).all();
   const tagsByContact = tagsFor(ctx, rows.map((r) => r.id));
-  return { total, items: rows.map((r) => ({ ...r, name: displayName(r), tags: tagsByContact.get(r.id) ?? [] })) };
+  const orgs = organisationsFor(ctx, rows.map((r) => r.householdId));
+  return { total, items: rows.map((r) => ({ ...r, name: displayName(r), tags: tagsByContact.get(r.id) ?? [], organisation: (r.householdId && orgs.get(r.householdId)) || null })) };
+}
+
+function organisationsFor(ctx: ServiceContext, ids: Array<string | null>) {
+  const wanted = [...new Set(ids.filter((i): i is string => Boolean(i)))];
+  const map = new Map<string, { id: string; name: string; kind: string }>();
+  if (!wanted.length) return map;
+  for (const h of ctx.db.select({ id: household.id, name: household.name, kind: household.kind }).from(household).where(inArray(household.id, wanted)).all()) map.set(h.id, h);
+  return map;
 }
 
 function tagsFor(ctx: ServiceContext, ids: string[]) {

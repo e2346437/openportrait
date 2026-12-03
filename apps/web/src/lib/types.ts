@@ -13,6 +13,17 @@ export interface ContactSummary {
   company: string | null;
   source: string | null;
   tags: string[];
+  organisation?: { id: string; name: string; kind: "family" | "company" } | null;
+}
+
+export interface OrganisationSummary {
+  id: string;
+  name: string;
+  kind: "family" | "company";
+  email: string | null;
+  phone: string | null;
+  memberCount: number;
+  members: Array<{ id: string; name: string }>;
 }
 
 export interface ContactFields {

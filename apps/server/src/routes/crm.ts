@@ -36,7 +36,7 @@ const ContactBody = z.object({
 });
 
 const num = (v: unknown) => (typeof v === "string" && v !== "" ? Number(v) : v);
-const ListQuery = z.object({ q: z.string().optional(), tag: z.string().optional(), archived: z.enum(["true", "false"]).optional(), limit: z.preprocess(num, z.number().int().min(1).max(200).optional()), offset: z.preprocess(num, z.number().int().min(0).optional()) });
+const ListQuery = z.object({ q: z.string().optional(), tag: z.string().optional(), archived: z.enum(["true", "false"]).optional(), kind: z.enum(["company", "family"]).optional(), limit: z.preprocess(num, z.number().int().min(1).max(200).optional()), offset: z.preprocess(num, z.number().int().min(0).optional()) });
 
 const EventBody = z.object({
   title: text(160).optional(),

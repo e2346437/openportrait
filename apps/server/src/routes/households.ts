@@ -43,6 +43,10 @@ export async function householdRoutes(app: FastifyInstance) {
     if (!b) return;
     return tidy.applyTidy(ctx(req), b.actions);
   });
+  app.get("/households/overview", async (req) => {
+    const q = (req.query ?? {}) as { q?: string; kind?: string; limit?: string };
+    return households.listOrganisations(ctx(req), { q: q.q, kind: q.kind === "company" || q.kind === "family" ? q.kind : undefined, limit: q.limit ? Number(q.limit) || undefined : undefined });
+  });
   app.get("/households", async (req) => {
     const q = req.query as { q?: string; kind?: string };
     return { items: households.searchHouseholds(ctx(req), q.q ?? "", q.kind === "company" || q.kind === "family" ? q.kind : undefined) };

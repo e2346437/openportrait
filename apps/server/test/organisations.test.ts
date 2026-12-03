@@ -155,3 +155,28 @@ describe("companies and subjects", () => {
     });
   });
 });
+
+describe("clients list shows companies", () => {
+  it("lists companies with their people, filters people by company, and leaves families out of the company view", async () => {
+    const co = (await staff("POST", "/households", { name: "Harbor Light Legal, P.A.", kind: "company" })).body;
+    const fam = (await staff("POST", "/households", { name: "The Sample family", kind: "family" })).body;
+    const mary = (await staff("POST", "/contacts", { firstName: "Mary", lastName: "Sample" })).body;
+    const kid = (await staff("POST", "/contacts", { firstName: "Kid", lastName: "Sample" })).body;
+    await staff("POST", "/contacts", { firstName: "Solo", lastName: "Person" });
+    await staff("PUT", `/households/${co.id}/members/${mary.id}`);
+    await staff("PUT", `/households/${fam.id}/members/${kid.id}`);
+
+    const cos = (await staff("GET", "/households/overview?kind=company")).body;
+    expect(cos.total).toBe(1);
+    expect(cos.items[0]).toMatchObject({ name: "Harbor Light Legal, P.A.", memberCount: 1 });
+    expect(cos.items[0].members[0].name).toContain("Mary");
+    expect((await staff("GET", "/households/overview?kind=company&q=nomatch")).body.items).toHaveLength(0);
+    expect((await staff("GET", "/households/overview")).body.total).toBe(2);
+
+    const people = (await staff("GET", "/contacts?kind=company")).body;
+    expect(people.items.map((c: { id: string }) => c.id)).toEqual([mary.id]);
+    expect(people.items[0].organisation).toMatchObject({ name: "Harbor Light Legal, P.A.", kind: "company" });
+    expect((await staff("GET", "/contacts")).body.total).toBe(3);
+    expect((await staff("GET", "/contacts?kind=bogus")).status).toBe(400);
+  });
+});

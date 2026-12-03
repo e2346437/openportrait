@@ -616,7 +616,6 @@ button.agenda-row:hover { background: var(--surface-2); }
 .ok-text { color: var(--ok); font-size: 14px; font-weight: 600; }
 .bad-text { color: var(--bad); font-size: 14px; font-weight: 600; }
 .terms { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); font-size: 14px; }
-.seg button.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 
 .order-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }
 .order-list li + li { border-top: 1px solid var(--line); }

@@ -4,6 +4,9 @@ import { UploadDialog } from "../../galleries/UploadDialog.js";
 import { plural, type GalleryDetail, type StudioPhoto } from "../../lib/galleries.js";
 import type { Patch, Reload } from "./GalleryDetail.js";
 
+/** How many folder colours galleries.css defines (.tag.cover.set-0 ...). */
+const FOLDER_TONES = 5;
+
 type Filter = "all" | "hidden" | "problems";
 
 export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch: Patch; reload: Reload }) {
@@ -46,11 +49,13 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
   };
 
   /** Which cover(s) a photo is, so a choice made here is visible straight away. */
-  const coverTags = (p: StudioPhoto): string[] => {
-    const tags: string[] = [];
+  const coverTags = (p: StudioPhoto): { label: string; tone: string }[] => {
+    const tags: { label: string; tone: string }[] = [];
     const multi = sets.length > 1;
-    if (g.coverPhotoId === p.id) tags.push(multi ? "Gallery cover" : "Cover");
-    if (multi && sets.some((s) => s.id === p.setId && s.coverPhotoId === p.id)) tags.push("Folder cover");
+    if (g.coverPhotoId === p.id) tags.push({ label: multi ? "Gallery cover" : "Cover", tone: "gallery" });
+    // Each folder keeps its own colour (by its place in the list), none of them the gallery cover's accent.
+    const at = sets.findIndex((s) => s.id === p.setId && s.coverPhotoId === p.id);
+    if (multi && at >= 0) tags.push({ label: "Folder cover", tone: `set-${at % FOLDER_TONES}` });
     return tags;
   };
 
@@ -184,8 +189,8 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
                 {p.thumb ? <img src={p.thumb} alt="" loading="lazy" decoding="async" /> : <span className="acell-ph">{p.state === "pending" ? <Icon name="refresh" /> : <Icon name="alert" />}</span>}
                 {coverTags(p).length ? (
                   coverTags(p).map((t, i) => (
-                    <span key={t} className="tag cover" style={{ top: 6 + i * 24 }}>
-                      {t}
+                    <span key={t.tone} className={`tag cover ${t.tone}`} style={{ top: 6 + i * 24 }}>
+                      {t.label}
                     </span>
                   ))
                 ) : p.state === "missing" ? <span className="tag miss">Missing</span> : p.state === "error" || p.state === "unsupported" ? <span className="tag miss">Can't read</span> : p.hidden ? <span className="tag">Hidden</span> : null}

@@ -45,6 +45,15 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
     }
   };
 
+  /** Which cover(s) a photo is, so a choice made here is visible straight away. */
+  const coverTags = (p: StudioPhoto): string[] => {
+    const tags: string[] = [];
+    const multi = sets.length > 1;
+    if (g.coverPhotoId === p.id) tags.push(multi ? "Gallery cover" : "Cover");
+    if (multi && sets.some((s) => s.id === p.setId && s.coverPhotoId === p.id)) tags.push("Folder cover");
+    return tags;
+  };
+
   const toggle = (p: StudioPhoto) =>
     setSelected((s) => {
       const n = new Set(s);
@@ -173,7 +182,13 @@ export function PhotosTab({ data, patch, reload }: { data: GalleryDetail; patch:
                 onClick={() => toggle(p)}
               >
                 {p.thumb ? <img src={p.thumb} alt="" loading="lazy" decoding="async" /> : <span className="acell-ph">{p.state === "pending" ? <Icon name="refresh" /> : <Icon name="alert" />}</span>}
-                {g.coverPhotoId === p.id ? <span className="tag cover">Cover</span> : p.state === "missing" ? <span className="tag miss">Missing</span> : p.state === "error" || p.state === "unsupported" ? <span className="tag miss">Can't read</span> : p.hidden ? <span className="tag">Hidden</span> : null}
+                {coverTags(p).length ? (
+                  coverTags(p).map((t, i) => (
+                    <span key={t} className="tag cover" style={{ top: 6 + i * 24 }}>
+                      {t}
+                    </span>
+                  ))
+                ) : p.state === "missing" ? <span className="tag miss">Missing</span> : p.state === "error" || p.state === "unsupported" ? <span className="tag miss">Can't read</span> : p.hidden ? <span className="tag">Hidden</span> : null}
                 <span className="sel">{selected.has(p.id) ? <Icon name="check" width={14} height={14} /> : null}</span>
                 <span className="fname">{p.filename}</span>
               </button>

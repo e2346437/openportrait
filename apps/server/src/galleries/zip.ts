@@ -125,3 +125,13 @@ export function streamZip(opts: { originals: Originals; cacheDir: string; webQua
 }
 
 export const zipFilename = (label: string, part: number, parts: number) => `${safe(label).slice(0, 80)}${parts > 1 ? ` (part ${part} of ${parts})` : ""}.zip`;
+
+/**
+ * The name a single downloaded photo is saved under. It is the file's own name, unless another visible photo
+ * in the gallery has the same name (two sets exported with one naming pattern); then the set name goes in front
+ * so the client can tell the files apart once they are in one folder.
+ */
+export function singleDownloadName(filename: string, set: { name: string; folderName: string } | null, clashes: boolean): string {
+  if (!clashes || !set || set.folderName === "" || set.name === LOOSE_SET_NAME) return filename;
+  return `${safe(set.name)} - ${filename}`;
+}

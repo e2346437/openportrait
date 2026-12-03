@@ -11,7 +11,7 @@ import { newId } from "../galleries/files.js";
 import { allowanceFor, limitMessage } from "../galleries/limits.js";
 import { designOf, downloadState, loadSetsAndPhotos, photoJson, previewUrl, proofingFor, proofMarkFor, watermarkInput } from "../galleries/present.js";
 import { verifyPassword } from "../auth.js";
-import { planZip, splitParts, streamZip, zipFilename, type Scope } from "../galleries/zip.js";
+import { planZip, singleDownloadName, splitParts, streamZip, zipFilename, type Scope } from "../galleries/zip.js";
 import { email, parse } from "../validate.js";
 import { notifyFavorites } from "../galleries/mail.js";
 import { composeEmail, emailConfigured, queueEmail } from "../domain/email.js";
@@ -452,6 +452,9 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         ({ stream: body, size } = await app.ctx.originals.open(p));
         type = contentType(p.relPath);
       }
+      const others = db.select({ id: photo.id, filename: photo.filename }).from(photo).where(and(eq(photo.galleryId, g.id), eq(photo.state, "ready"), eq(photo.hidden, false))).all();
+      const clashes = others.some((o) => o.id !== p.id && o.filename.toLowerCase() === p.filename.toLowerCase());
+      name = singleDownloadName(name, set, clashes);
     } catch (err) {
       app.log.warn({ err: String(err), photo: p.id }, "original unavailable");
       return reply.code(503).send({ error: "unavailable", message: "That photo can't be downloaded right now. Please try again in a little while." });

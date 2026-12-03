@@ -255,6 +255,22 @@ describe("zip downloads", () => {
   });
 });
 
+describe("single photo download names", () => {
+  it("adds the set name only when two sets hold files with the same name", async () => {
+    await jpeg(path.join(share, "Jake/Gallery/4x5 Crop/Shot-01.jpg"), red);
+    await jpeg(path.join(share, "Jake/Gallery/Square Crop/Shot-01.jpg"), blue);
+    await jpeg(path.join(share, "Jake/Gallery/Square Crop/Only-02.jpg"), green);
+    const { id, slug, detail } = await galleryFromShare();
+    await studio("POST", `/galleries/${id}/publish`, { downloadLock: "none" });
+    const who = await app.inject({ method: "POST", url: `/api/g/${slug}/identify`, payload: { email: "ana@example.com" } });
+    const cookie = `op_client=${who.cookies.find((c) => c.name === "op_client")!.value}`;
+    const nameOf = async (photoId: string) => decodeURIComponent(/filename\*=UTF-8''(.+)$/.exec((await app.inject({ url: `/api/g/${slug}/photos/${photoId}/download`, headers: { cookie } })).headers["content-disposition"] as string)![1]);
+    const names = [];
+    for (const ph of detail.photos) names.push(await nameOf(ph.id));
+    expect(names.sort()).toEqual(["4x5 Crop - Shot-01.jpg", "Only-02.jpg", "Square Crop - Shot-01.jpg"]);
+  });
+});
+
 describe("download limits", () => {
   it("caps downloads and files per client, counts each client separately, and never limits staff", async () => {
     await jpeg(path.join(share, "Lim/Gallery/a.jpg"), red);

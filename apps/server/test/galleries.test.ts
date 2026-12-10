@@ -720,6 +720,39 @@ describe("incoming", () => {
   });
 });
 
+describe("deleting from incoming", () => {
+  it("moves photos to a 7-day trash, leaves arriving files alone, and refuses paths outside Incoming", async () => {
+    const incoming = app.ctx.config.incomingDir;
+    const old = new Date(Date.now() - 60_000);
+    for (const n of ["Sprout Import/Gal A/1.jpg", "Sprout Import/Gal A/2.jpg", "Sprout Import/Gal A/3.jpg", "loose.jpg"]) {
+      await jpeg(path.join(incoming, n), red);
+      fs.utimesSync(path.join(incoming, n), old, old);
+    }
+    const fresh = path.join(incoming, "Sprout Import/Gal A/new.jpg");
+    await jpeg(fresh, red);
+    fs.utimesSync(fresh, new Date(), new Date());
+
+    expect((await app.inject({ method: "POST", url: "/api/studio/incoming/delete", payload: { paths: ["loose.jpg"] } })).statusCode).toBe(401);
+    expect((await studio("POST", "/incoming/delete", { paths: [] })).statusCode).toBe(400);
+
+    const r = (await studio("POST", "/incoming/delete", { paths: ["Sprout Import/Gal A/1.jpg", "Sprout Import/Gal A/new.jpg", "loose.jpg", "../escape.jpg", "Sprout Import/.deleted/x.jpg", "gone.jpg"] })).json();
+    expect(r.deleted).toBe(2);
+    expect(r.keepDays).toBe(7);
+    expect(r.skipped.map((s: { path: string }) => s.path).sort()).toEqual(["../escape.jpg", "Sprout Import/.deleted/x.jpg", "Sprout Import/Gal A/new.jpg", "gone.jpg"].sort());
+    expect(fs.existsSync(path.join(incoming, "loose.jpg"))).toBe(false);
+    expect(fs.existsSync(path.join(incoming, "Sprout Import/.deleted/Gal A/1.jpg"))).toBe(true);
+    expect(fs.existsSync(path.join(incoming, ".deleted/loose.jpg"))).toBe(true);
+    expect(fs.existsSync(fresh)).toBe(true);
+
+    const list = (await studio("GET", "/incoming")).json();
+    expect(list.total).toBe(3); // 2 and 3 and the arriving one; trashed photos are not listed
+    // The trash is swept after a week, including the one for loose files.
+    const { sweepTrash } = await import("../src/upload/files.js");
+    expect(sweepTrash(incoming, 7 * 86_400_000, Date.now() + 8 * 86_400_000)).toBe(2);
+    expect(fs.existsSync(path.join(incoming, ".deleted/loose.jpg"))).toBe(false);
+  });
+});
+
 describe("deleting a disliked photo", () => {
   it("removes the file, its previews and its favorites for good, and only for staff", async () => {
     await jpeg(path.join(share, "Moss/Gallery/a.jpg"), red);

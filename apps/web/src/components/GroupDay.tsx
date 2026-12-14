@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { Button, Callout, Dialog, Field, Panel, StatusChip, Switch, TextArea, TextInput, useToast } from "@openportrait/ui";
 import { api } from "../lib/api.js";
@@ -18,6 +18,7 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
   const [pasting, setPasting] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [removing, setRemoving] = useState<{ id: string; subject: string } | null>(null);
 
   const convert = useSubmit(async () => {
     await api(`/shoots/${shoot.id}/group-day`, { method: "POST", body: {} });
@@ -79,6 +80,7 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
                 </Link>
                 {!c.showOnMaster ? <StatusChip tone="neutral">Off master page</StatusChip> : null}
                 <StatusChip tone={SHOOT_STATUS[c.status].tone}>{SHOOT_STATUS[c.status].label}</StatusChip>
+                <Button size="sm" variant="ghost" className="icon" icon="trash" aria-label={`Remove ${c.subject} from this day`} onClick={() => setRemoving({ id: c.id, subject: c.subject })} />
               </li>
             ))}
           </ul>
@@ -106,6 +108,17 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
       <GroupDayMaster shootId={shoot.id} />
 
       <GroupDayBilling shoot={shoot} onChange={onChange} />
+
+      <RemoveDialog
+        dayId={shoot.id}
+        person={removing}
+        onClose={() => setRemoving(null)}
+        onDone={async (message) => {
+          setRemoving(null);
+          await onChange(await api<ShootDetail>(`/shoots/${shoot.id}`));
+          toast(message);
+        }}
+      />
 
       <PasteDialog open={pasting} shootId={shoot.id} onClose={() => setPasting(false)} onDone={async () => { setPasting(false); await onChange(await api<ShootDetail>(`/shoots/${shoot.id}`)); }} />
     </>
@@ -193,6 +206,80 @@ function PasteDialog({ open, shootId, onClose, onDone }: { open: boolean; shootI
           </Callout>
         ) : null}
         <Field label="People">{(p) => <TextArea {...p} rows={8} value={text} placeholder={"Priya Nair, priya@example.com\nMarcus Webb, marcus@example.com"} onChange={(e) => setText(e.target.value)} />}</Field>
+      </div>
+    </Dialog>
+  );
+}
+
+interface RemovalCheck {
+  files: number;
+  galleries: number;
+  orders: number;
+  contracts: number;
+  questionnaires: number;
+  bookings: number;
+  inUse: boolean;
+}
+
+/** Removing someone with nothing attached deletes them. Anyone with photos or records is only taken off the day, and the dialog says so before it happens. */
+function RemoveDialog({ dayId, person, onClose, onDone }: { dayId: string; person: { id: string; subject: string } | null; onClose: () => void; onDone: (message: string) => void | Promise<void> }) {
+  const [check, setCheck] = useState<RemovalCheck | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  useEffect(() => {
+    setCheck(null);
+    setLoadError(null);
+    if (!person) return;
+    let live = true;
+    api<RemovalCheck>(`/shoots/${dayId}/people/${person.id}/removal`)
+      .then((r) => live && setCheck(r))
+      .catch((err) => live && setLoadError(err instanceof Error ? err.message : "Couldn't check what's attached to this person."));
+    return () => {
+      live = false;
+    };
+  }, [dayId, person]);
+  const run = useSubmit(async () => {
+    if (!person) return;
+    const r = await api<{ removed: boolean }>(`/shoots/${dayId}/people/${person.id}`, { method: "DELETE" });
+    await onDone(r.removed ? `${person.subject} removed` : `${person.subject} taken off this day. Their shoot and photos are kept.`);
+  });
+  const parts = check
+    ? ([
+        [check.files, "photo or file", "photos and files"],
+        [check.galleries, "gallery", "galleries"],
+        [check.orders, "quote or invoice", "quotes and invoices"],
+        [check.contracts, "contract", "contracts"],
+        [check.questionnaires, "questionnaire", "questionnaires"],
+        [check.bookings, "booking", "bookings"],
+      ] as const)
+        .filter(([n]) => n > 0)
+        .map(([n, one, many]) => `${n} ${n === 1 ? one : many}`)
+    : [];
+  return (
+    <Dialog
+      open={!!person}
+      onClose={onClose}
+      title={person ? `Remove ${person.subject}?` : "Remove person"}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Keep on this day
+          </Button>
+          <Button variant={check?.inUse ? "primary" : "danger"} loading={run.busy} disabled={!check} onClick={() => void run.submit()}>
+            {check?.inUse ? "Take off this day" : "Remove"}
+          </Button>
+        </>
+      }
+    >
+      <div className="stack">
+        {run.error ? <Callout tone="bad">{run.error}</Callout> : null}
+        {loadError ? <Callout tone="bad">{loadError}</Callout> : null}
+        {!check && !loadError ? <p className="hint">Checking what's attached…</p> : null}
+        {check && !check.inUse ? <p style={{ margin: 0 }}>They have no photos or records yet, so they will be deleted from this day along with their empty folders. Their client record stays.</p> : null}
+        {check?.inUse ? (
+          <Callout tone="warn" title="They have photos or records, so nothing will be deleted">
+            {`${person?.subject} has ${parts.join(", ") || "files that couldn't be checked"}. They'll come off this day's list and become an ordinary shoot, and their photos and folder stay as they are.`}
+          </Callout>
+        ) : null}
       </div>
     </Dialog>
   );

@@ -617,6 +617,111 @@ export function ensureChildFolder(ctx: ServiceContext, id: string): string | nul
   return null;
 }
 
+export interface ChildRemovalCheck {
+  /** Files of any kind inside the person's folder. */
+  files: number;
+  galleries: number;
+  /** Quotes, invoices and orders raised for this person's shoot. */
+  orders: number;
+  contracts: number;
+  questionnaires: number;
+  bookings: number;
+  /** True when anything above is non-zero, or when it could not be checked. Then Remove keeps the shoot and the photos. */
+  inUse: boolean;
+}
+
+function countFiles(dir: string): number {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) n += countFiles(path.join(dir, e.name));
+    else n++;
+  }
+  return n;
+}
+
+/** Removes a folder and its subfolders, deepest first. rmdir refuses a folder with anything in it, so a file that arrived in the meantime is never deleted. */
+function rmdirTree(dir: string) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) rmdirTree(path.join(dir, e.name));
+  fs.rmdirSync(dir);
+}
+
+/**
+ * Galleries that matter: any that is live or archived, or has photos in it. OpenPortrait makes an empty draft gallery
+ * for every shoot folder it finds, and one of those is not a reason to keep someone.
+ */
+function usedGalleryIds(ctx: ServiceContext, shootId: string): string[] {
+  return ctx.db
+    .select({ id: tables.gallery.id })
+    .from(tables.gallery)
+    .where(and(eq(tables.gallery.shootId, shootId), or(sql`${tables.gallery.status} != 'draft'`, sql`exists (select 1 from photo where photo.gallery_id = ${tables.gallery.id})`)))
+    .all()
+    .map((g) => g.id);
+}
+
+function childRow(ctx: ServiceContext, dayId: string, childId: string) {
+  const row = shootRow(ctx, childId);
+  if (row.parentId !== dayId) throw notFound("Person");
+  return row;
+}
+
+/** What a person has attached, so the Remove dialog can say what will happen. If anything can't be checked it counts as in use. */
+export function checkChildRemoval(ctx: ServiceContext, dayId: string, childId: string): ChildRemovalCheck {
+  const row = childRow(ctx, dayId, childId);
+  const n = (table: { shootId: any }, t: any) => ctx.db.select({ c: count() }).from(t).where(eq(table.shootId, childId)).get()?.c ?? 0;
+  let files = 0;
+  let unknown = false;
+  if (row.folderPath) {
+    try {
+      const abs = resolveInside(ctx.config.galleriesDir, row.folderPath);
+      if (fs.existsSync(abs)) files = countFiles(abs);
+    } catch {
+      unknown = true;
+    }
+  }
+  const out = {
+    files,
+    galleries: usedGalleryIds(ctx, childId).length,
+    orders: n(tables.order, tables.order),
+    contracts: n(tables.contract, tables.contract),
+    questionnaires: n(tables.questionnaire, tables.questionnaire),
+    bookings: n(tables.schedulerBooking, tables.schedulerBooking),
+  };
+  const inUse = unknown || Object.values(out).some((v) => v > 0);
+  return { ...out, inUse };
+}
+
+/**
+ * Takes a person off a group day. Someone with nothing attached is deleted, along with their empty folders.
+ * Someone with photos, a gallery, an order, a contract, a questionnaire or a booking is only taken off the day:
+ * their shoot, folder and everything in it stay, as an ordinary shoot. Nothing here deletes a file.
+ */
+export function removeChild(ctx: ServiceContext, dayId: string, childId: string) {
+  const row = childRow(ctx, dayId, childId);
+  const check = checkChildRemoval(ctx, dayId, childId);
+  if (check.inUse) {
+    ctx.db.update(shoot).set({ parentId: null, billTo: "self", updatedAt: new Date() }).where(eq(shoot.id, childId)).run();
+    ctx.db.delete(tables.subjectMark).where(and(eq(tables.subjectMark.parentId, dayId), eq(tables.subjectMark.childId, childId))).run();
+    logActivity(ctx, { contactId: row.primaryContactId, shootId: childId, kind: "shoot.detached", summary: `Taken off ${shootRow(ctx, dayId).subject}; kept as its own shoot` });
+    return { removed: false as const, detached: true as const, shootId: childId, children: listChildren(ctx, dayId) };
+  }
+  ctx.db.transaction((tx) => {
+    tx.delete(tables.subjectMark).where(and(eq(tables.subjectMark.parentId, dayId), eq(tables.subjectMark.childId, childId))).run();
+    // Only reached when usedGalleryIds is empty, so whatever is left is an empty draft made for the folder.
+    tx.delete(tables.gallery).where(eq(tables.gallery.shootId, childId)).run();
+    tx.delete(shoot).where(eq(shoot.id, childId)).run();
+  });
+  if (row.folderPath) {
+    // Only folders are removed, and only because the check above found no file in them.
+    try {
+      rmdirTree(resolveInside(ctx.config.galleriesDir, row.folderPath));
+    } catch {
+      /* an empty folder left behind is harmless */
+    }
+  }
+  logActivity(ctx, { contactId: row.primaryContactId, kind: "shoot.removed", summary: `${row.subject} removed from ${shootRow(ctx, dayId).subject}` });
+  return { removed: true as const, detached: false as const, shootId: childId, children: listChildren(ctx, dayId) };
+}
+
 /** Reads a pasted list, one person per line: `Name, email` (email optional; tabs and semicolons work too). */
 export function parseRoster(text: string): { people: Array<{ name: string; email: string | null }>; skipped: string[] } {
   const people: Array<{ name: string; email: string | null }> = [];

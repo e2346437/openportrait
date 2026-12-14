@@ -161,6 +161,14 @@ export async function crmRoutes(app: FastifyInstance) {
     if (!body) return;
     return reply.code(201).send(shoots.addChild(ctx(req), (req.params as { id: string }).id, { ...body, email: body.email ?? null }));
   });
+  app.get("/shoots/:id/people/:childId/removal", async (req) => {
+    const p = req.params as { id: string; childId: string };
+    return shoots.checkChildRemoval(ctx(req), p.id, p.childId);
+  });
+  app.delete("/shoots/:id/people/:childId", async (req) => {
+    const p = req.params as { id: string; childId: string };
+    return shoots.removeChild(ctx(req), p.id, p.childId);
+  });
   app.post("/shoots/:id/people/import", async (req, reply) => {
     const body = parse(z.object({ text: z.string().max(200_000) }), req.body, reply);
     if (!body) return;

@@ -73,6 +73,30 @@ describe("group days", () => {
     expect(fs.existsSync(path.join(galleries, moved.folderPath, "Gallery"))).toBe(true);
   });
 
+  it("removes an empty person completely, and only takes a person with photos off the day", async () => {
+    const day = await makeDay();
+    const empty = (await call("POST", `/shoots/${day}/people`, { name: "Empty Person" })).body.child;
+    const busy = (await call("POST", `/shoots/${day}/people`, { name: "Busy Person" })).body.child;
+    fs.writeFileSync(path.join(galleries, busy.folderPath, "Originals", "RAW", "a.jpg"), "x");
+    const check = (await call("GET", `/shoots/${day}/people/${busy.id}/removal`)).body;
+    expect(check).toMatchObject({ files: 1, inUse: true });
+    expect((await call("GET", `/shoots/${day}/people/${empty.id}/removal`)).body.inUse).toBe(false);
+
+    const r1 = await call("DELETE", `/shoots/${day}/people/${empty.id}`);
+    expect(r1.body).toMatchObject({ removed: true });
+    expect((await call("GET", `/shoots/${empty.id}`)).status).toBe(404);
+    expect(fs.existsSync(path.join(galleries, empty.folderPath))).toBe(false);
+
+    const r2 = await call("DELETE", `/shoots/${day}/people/${busy.id}`);
+    expect(r2.body).toMatchObject({ removed: false, detached: true });
+    expect(fs.readFileSync(path.join(galleries, busy.folderPath, "Originals", "RAW", "a.jpg"), "utf8")).toBe("x");
+    const kept = (await call("GET", `/shoots/${busy.id}`)).body;
+    expect(kept.parent).toBeNull();
+    expect((await call("GET", `/shoots/${day}`)).body.children).toHaveLength(0);
+    // someone who isn't on this day can't be removed through it
+    expect((await call("DELETE", `/shoots/${day}/people/${busy.id}`)).status).toBe(404);
+  });
+
   it("hides children from the shoot list unless asked, and lists them under their day", async () => {
     const day = await makeDay();
     await call("POST", `/shoots/${day}/people`, { name: "Jane Smith" });

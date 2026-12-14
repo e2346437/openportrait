@@ -11,5 +11,5 @@
   },
   "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit", "build": "echo 'ui is bundled by apps/web'", "test": "echo 'no tests'" },
   "peerDependencies": { "react": "^19.0.0" },
-  "devDependencies": { "@types/react": "^19.0.0", "react": "^19.3.1" }
+  "devDependencies": { "@types/react": "^19.3.3", "react": "^19.3.1" }
 }

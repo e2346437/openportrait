@@ -51,6 +51,28 @@ describe("group days", () => {
     expect(fs.existsSync(path.join(galleries, r.body.child.folderPath, "Gallery"))).toBe(true);
   });
 
+  it("keeps people inside the day's folder when the day's folder is renamed", async () => {
+    const day = await makeDay();
+    const jane = (await call("POST", `/shoots/${day}/people`, { name: "Jane Smith" })).body.child;
+    await call("POST", `/shoots/${day}/people`, { name: "Bob Lee" });
+    await call("PATCH", `/shoots/${day}`, { subject: "Acme Headshots" });
+    const renamed = (await call("POST", `/shoots/${day}/rename-folder`)).body;
+    expect(renamed.folderPath).toContain("Acme Headshots");
+    const kids = (await call("GET", `/shoots/${day}`)).body.children as Array<{ subject: string; folderPath: string }>;
+    for (const k of kids) {
+      expect(k.folderPath.startsWith(`${renamed.folderPath}/`)).toBe(true);
+      expect(fs.existsSync(path.join(galleries, k.folderPath, "Originals", "RAW"))).toBe(true);
+    }
+    // the day itself keeps only the camera-file folder, and nothing is left behind at the old location
+    expect(fs.existsSync(path.join(galleries, renamed.folderPath, "Gallery"))).toBe(false);
+    expect(fs.existsSync(path.join(galleries, jane.folderPath))).toBe(false);
+    // a person renamed afterwards stays inside the day
+    await call("PATCH", `/shoots/${jane.id}`, { subject: "Janet Smith" });
+    const moved = (await call("POST", `/shoots/${jane.id}/rename-folder`)).body;
+    expect(moved.folderPath).toBe(`${renamed.folderPath}/Janet Smith`);
+    expect(fs.existsSync(path.join(galleries, moved.folderPath, "Gallery"))).toBe(true);
+  });
+
   it("hides children from the shoot list unless asked, and lists them under their day", async () => {
     const day = await makeDay();
     await call("POST", `/shoots/${day}/people`, { name: "Jane Smith" });

@@ -411,9 +411,14 @@ export function ensureFolder(ctx: ServiceContext, id: string): string | null {
   return null;
 }
 
-/** Renames the folder to match the current pattern (the "Rename folder" button). Never done automatically. */
+/**
+ * Renames the folder to match the current pattern (the "Rename folder" button). Never done automatically.
+ * A person on a group day stays inside their day's folder, named after them. When a day's folder moves,
+ * every person's folder path moves with it so none of them is left pointing at the old location.
+ */
 export function renameFolder(ctx: ServiceContext, id: string) {
   const row = shootRow(ctx, id);
+  if (row.parentId) return renameChildFolder(ctx, row);
   if (!row.folderPath) {
     const problem = ensureFolder(ctx, id);
     if (problem) throw new DomainError("folder", problem);
@@ -423,9 +428,52 @@ export function renameFolder(ctx: ServiceContext, id: string) {
   if (!values) throw new DomainError("invalid", "Add a date to the shoot first.");
   const wanted = renderFolder(folderSettings(ctx).pattern, values);
   if (!wanted) throw new DomainError("invalid", "The folder pattern produced an empty name.");
-  if (wanted.toLowerCase() === row.folderPath.toLowerCase() && wanted === row.folderPath) return getShoot(ctx, id);
+  if (wanted === row.folderPath) {
+    if (row.kind === "group_day") healChildFolders(ctx, id);
+    return getShoot(ctx, id);
+  }
   const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, id));
   if (target === row.folderPath) return getShoot(ctx, id);
+  try {
+    const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
+    const to = resolveInside(ctx.config.galleriesDir, target);
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+    }
+    createShootFolder(ctx.config.galleriesDir, target, subdirsToCreate(ctx, row.kind));
+  } catch (err) {
+    throw new DomainError("folder", `The folder couldn't be renamed: ${(err as Error).message}`);
+  }
+  const oldPath = row.folderPath;
+  ctx.db.transaction((tx) => {
+    tx.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, id)).run();
+    if (row.kind === "group_day") {
+      for (const kid of tx.select({ id: shoot.id, folderPath: shoot.folderPath }).from(shoot).where(eq(shoot.parentId, id)).all()) {
+        if (kid.folderPath && kid.folderPath.toLowerCase().startsWith(`${oldPath.toLowerCase()}/`)) {
+          tx.update(shoot).set({ folderPath: `${target}${kid.folderPath.slice(oldPath.length)}` }).where(eq(shoot.id, kid.id)).run();
+        }
+      }
+    }
+  });
+  logActivity(ctx, { contactId: row.primaryContactId, shootId: id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
+  if (row.kind === "group_day") healChildFolders(ctx, id);
+  return getShoot(ctx, id);
+}
+
+/** A person's folder is `<day folder>/<their name>`; "Rename folder" on them re-names that last part and keeps them inside the day. */
+function renameChildFolder(ctx: ServiceContext, row: typeof shoot.$inferSelect) {
+  const parent = shootRow(ctx, row.parentId!);
+  if (!parent.folderPath) throw new DomainError("invalid", "Add a date to the day first, so its folder exists.");
+  if (!row.folderPath) {
+    const problem = ensureChildFolder(ctx, row.id);
+    if (problem) throw new DomainError("folder", problem);
+    return getShoot(ctx, row.id);
+  }
+  const wanted = `${parent.folderPath}/${safeSegment(row.subject) || "Person"}`;
+  if (wanted === row.folderPath) return getShoot(ctx, row.id);
+  const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, row.id));
+  if (target === row.folderPath) return getShoot(ctx, row.id);
   try {
     const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
     const to = resolveInside(ctx.config.galleriesDir, target);
@@ -437,9 +485,37 @@ export function renameFolder(ctx: ServiceContext, id: string) {
   } catch (err) {
     throw new DomainError("folder", `The folder couldn't be renamed: ${(err as Error).message}`);
   }
-  ctx.db.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, id)).run();
-  logActivity(ctx, { contactId: row.primaryContactId, shootId: id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
-  return getShoot(ctx, id);
+  ctx.db.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, row.id)).run();
+  logActivity(ctx, { contactId: row.primaryContactId, shootId: row.id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
+  return getShoot(ctx, row.id);
+}
+
+/**
+ * Repairs people whose saved folder no longer sits inside their day's folder because the day was renamed
+ * before this was fixed. A person is re-pointed only when their old folder is gone and the same-named folder
+ * exists inside the day now; nothing on disk is moved or deleted.
+ */
+export function healChildFolders(ctx: ServiceContext, dayId: string): number {
+  const day = shootRow(ctx, dayId);
+  if (!day.folderPath) return 0;
+  let fixed = 0;
+  for (const kid of listChildren(ctx, dayId)) {
+    if (!kid.folderPath || kid.folderPath.toLowerCase().startsWith(`${day.folderPath.toLowerCase()}/`)) continue;
+    try {
+      if (fs.existsSync(resolveInside(ctx.config.galleriesDir, kid.folderPath))) continue;
+      const candidate = `${day.folderPath}/${kid.folderPath.split("/").pop()}`;
+      if (!fs.existsSync(resolveInside(ctx.config.galleriesDir, candidate)) || !sameShootFolder(ctx, candidate, kid.id)) continue;
+      ctx.db.update(shoot).set({ folderPath: candidate }).where(eq(shoot.id, kid.id)).run();
+      fixed++;
+    } catch {
+      /* leave this person alone */
+    }
+  }
+  return fixed;
+}
+
+function sameShootFolder(ctx: ServiceContext, rel: string, id: string): boolean {
+  return !ctx.db.select({ id: shoot.id }).from(shoot).where(sql`lower(${shoot.folderPath}) = ${rel.toLowerCase()}`).all().some((r) => r.id !== id);
 }
 
 // ---- group days: a parent shoot with one child shoot per person or family ----
@@ -499,6 +575,7 @@ function splitName(full: string): { firstName: string; lastName: string } {
 export function addChild(ctx: ServiceContext, parentId: string, input: { name: string; email?: string | null; contactId?: string; billTo?: "self" | "parent" }) {
   const parent = shootRow(ctx, parentId);
   if (parent.kind !== "group_day") throw new DomainError("invalid", "Make this shoot a group day first.");
+  healChildFolders(ctx, parentId);
   const name = input.name.trim();
   if (!name) throw new DomainError("invalid", "Who is this? Add a name.");
   if (name.length > 120) throw new DomainError("invalid", "That name is too long.");

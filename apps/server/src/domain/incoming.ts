@@ -6,7 +6,7 @@ import path from "node:path";
 import { DomainError, newId, type ServiceContext } from "./context.js";
 import { incomingSubfolderHooks } from "../extension-hooks.js";
 import { resolveInside, safeSegment } from "./folders.js";
-import { addChild, ensureChildFolder, folderSettings, getShoot, listChildren, listShoots } from "./shoots.js";
+import { addChild, ensureChildFolder, healChildFolders, folderSettings, getShoot, listChildren, listShoots } from "./shoots.js";
 import { scanPhotos } from "./tether.js";
 import { ymdIn } from "./time.js";
 
@@ -181,6 +181,7 @@ export interface SortResult {
  */
 export async function sortByNameCards(ctx: ServiceContext, parentId: string, input: { paths: string[]; cards: NameCard[] }): Promise<SortResult> {
   const parent = getShoot(ctx, parentId);
+  healChildFolders(ctx, parentId);
   if (parent.kind !== "group_day") throw new DomainError("invalid", "Make this shoot a group day first.", 400);
   const paths = [...new Set(input.paths)];
   if (!input.cards.length) throw new DomainError("invalid", "Mark at least one name card.", 400);

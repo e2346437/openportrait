@@ -411,9 +411,14 @@ export function ensureFolder(ctx: ServiceContext, id: string): string | null {
   return null;
 }
 
-/** Renames the folder to match the current pattern (the "Rename folder" button). Never done automatically. */
+/**
+ * Renames the folder to match the current pattern (the "Rename folder" button). Never done automatically.
+ * A person on a group day stays inside their day's folder, named after them. When a day's folder moves,
+ * every person's folder path moves with it so none of them is left pointing at the old location.
+ */
 export function renameFolder(ctx: ServiceContext, id: string) {
   const row = shootRow(ctx, id);
+  if (row.parentId) return renameChildFolder(ctx, row);
   if (!row.folderPath) {
     const problem = ensureFolder(ctx, id);
     if (problem) throw new DomainError("folder", problem);
@@ -423,9 +428,52 @@ export function renameFolder(ctx: ServiceContext, id: string) {
   if (!values) throw new DomainError("invalid", "Add a date to the shoot first.");
   const wanted = renderFolder(folderSettings(ctx).pattern, values);
   if (!wanted) throw new DomainError("invalid", "The folder pattern produced an empty name.");
-  if (wanted.toLowerCase() === row.folderPath.toLowerCase() && wanted === row.folderPath) return getShoot(ctx, id);
+  if (wanted === row.folderPath) {
+    if (row.kind === "group_day") healChildFolders(ctx, id);
+    return getShoot(ctx, id);
+  }
   const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, id));
   if (target === row.folderPath) return getShoot(ctx, id);
+  try {
+    const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
+    const to = resolveInside(ctx.config.galleriesDir, target);
+    if (fs.existsSync(from)) {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.renameSync(from, to);
+    }
+    createShootFolder(ctx.config.galleriesDir, target, subdirsToCreate(ctx, row.kind));
+  } catch (err) {
+    throw new DomainError("folder", `The folder couldn't be renamed: ${(err as Error).message}`);
+  }
+  const oldPath = row.folderPath;
+  ctx.db.transaction((tx) => {
+    tx.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, id)).run();
+    if (row.kind === "group_day") {
+      for (const kid of tx.select({ id: shoot.id, folderPath: shoot.folderPath }).from(shoot).where(eq(shoot.parentId, id)).all()) {
+        if (kid.folderPath && kid.folderPath.toLowerCase().startsWith(`${oldPath.toLowerCase()}/`)) {
+          tx.update(shoot).set({ folderPath: `${target}${kid.folderPath.slice(oldPath.length)}` }).where(eq(shoot.id, kid.id)).run();
+        }
+      }
+    }
+  });
+  logActivity(ctx, { contactId: row.primaryContactId, shootId: id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
+  if (row.kind === "group_day") healChildFolders(ctx, id);
+  return getShoot(ctx, id);
+}
+
+/** A person's folder is `<day folder>/<their name>`; "Rename folder" on them re-names that last part and keeps them inside the day. */
+function renameChildFolder(ctx: ServiceContext, row: typeof shoot.$inferSelect) {
+  const parent = shootRow(ctx, row.parentId!);
+  if (!parent.folderPath) throw new DomainError("invalid", "Add a date to the day first, so its folder exists.");
+  if (!row.folderPath) {
+    const problem = ensureChildFolder(ctx, row.id);
+    if (problem) throw new DomainError("folder", problem);
+    return getShoot(ctx, row.id);
+  }
+  const wanted = `${parent.folderPath}/${safeSegment(row.subject) || "Person"}`;
+  if (wanted === row.folderPath) return getShoot(ctx, row.id);
+  const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, row.id));
+  if (target === row.folderPath) return getShoot(ctx, row.id);
   try {
     const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
     const to = resolveInside(ctx.config.galleriesDir, target);
@@ -437,9 +485,37 @@ export function renameFolder(ctx: ServiceContext, id: string) {
   } catch (err) {
     throw new DomainError("folder", `The folder couldn't be renamed: ${(err as Error).message}`);
   }
-  ctx.db.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, id)).run();
-  logActivity(ctx, { contactId: row.primaryContactId, shootId: id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
-  return getShoot(ctx, id);
+  ctx.db.update(shoot).set({ folderPath: target, updatedAt: new Date() }).where(eq(shoot.id, row.id)).run();
+  logActivity(ctx, { contactId: row.primaryContactId, shootId: row.id, kind: "shoot.folder_renamed", summary: `Folder renamed to ${target}` });
+  return getShoot(ctx, row.id);
+}
+
+/**
+ * Repairs people whose saved folder no longer sits inside their day's folder because the day was renamed
+ * before this was fixed. A person is re-pointed only when their old folder is gone and the same-named folder
+ * exists inside the day now; nothing on disk is moved or deleted.
+ */
+export function healChildFolders(ctx: ServiceContext, dayId: string): number {
+  const day = shootRow(ctx, dayId);
+  if (!day.folderPath) return 0;
+  let fixed = 0;
+  for (const kid of listChildren(ctx, dayId)) {
+    if (!kid.folderPath || kid.folderPath.toLowerCase().startsWith(`${day.folderPath.toLowerCase()}/`)) continue;
+    try {
+      if (fs.existsSync(resolveInside(ctx.config.galleriesDir, kid.folderPath))) continue;
+      const candidate = `${day.folderPath}/${kid.folderPath.split("/").pop()}`;
+      if (!fs.existsSync(resolveInside(ctx.config.galleriesDir, candidate)) || !sameShootFolder(ctx, candidate, kid.id)) continue;
+      ctx.db.update(shoot).set({ folderPath: candidate }).where(eq(shoot.id, kid.id)).run();
+      fixed++;
+    } catch {
+      /* leave this person alone */
+    }
+  }
+  return fixed;
+}
+
+function sameShootFolder(ctx: ServiceContext, rel: string, id: string): boolean {
+  return !ctx.db.select({ id: shoot.id }).from(shoot).where(sql`lower(${shoot.folderPath}) = ${rel.toLowerCase()}`).all().some((r) => r.id !== id);
 }
 
 // ---- group days: a parent shoot with one child shoot per person or family ----
@@ -499,6 +575,7 @@ function splitName(full: string): { firstName: string; lastName: string } {
 export function addChild(ctx: ServiceContext, parentId: string, input: { name: string; email?: string | null; contactId?: string; billTo?: "self" | "parent" }) {
   const parent = shootRow(ctx, parentId);
   if (parent.kind !== "group_day") throw new DomainError("invalid", "Make this shoot a group day first.");
+  healChildFolders(ctx, parentId);
   const name = input.name.trim();
   if (!name) throw new DomainError("invalid", "Who is this? Add a name.");
   if (name.length > 120) throw new DomainError("invalid", "That name is too long.");
@@ -538,6 +615,111 @@ export function ensureChildFolder(ctx: ServiceContext, id: string): string | nul
   }
   ctx.db.update(shoot).set({ folderPath: unique }).where(eq(shoot.id, id)).run();
   return null;
+}
+
+export interface ChildRemovalCheck {
+  /** Files of any kind inside the person's folder. */
+  files: number;
+  galleries: number;
+  /** Quotes, invoices and orders raised for this person's shoot. */
+  orders: number;
+  contracts: number;
+  questionnaires: number;
+  bookings: number;
+  /** True when anything above is non-zero, or when it could not be checked. Then Remove keeps the shoot and the photos. */
+  inUse: boolean;
+}
+
+function countFiles(dir: string): number {
+  let n = 0;
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.isDirectory()) n += countFiles(path.join(dir, e.name));
+    else n++;
+  }
+  return n;
+}
+
+/** Removes a folder and its subfolders, deepest first. rmdir refuses a folder with anything in it, so a file that arrived in the meantime is never deleted. */
+function rmdirTree(dir: string) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) rmdirTree(path.join(dir, e.name));
+  fs.rmdirSync(dir);
+}
+
+/**
+ * Galleries that matter: any that is live or archived, or has photos in it. OpenPortrait makes an empty draft gallery
+ * for every shoot folder it finds, and one of those is not a reason to keep someone.
+ */
+function usedGalleryIds(ctx: ServiceContext, shootId: string): string[] {
+  return ctx.db
+    .select({ id: tables.gallery.id })
+    .from(tables.gallery)
+    .where(and(eq(tables.gallery.shootId, shootId), or(sql`${tables.gallery.status} != 'draft'`, sql`exists (select 1 from photo where photo.gallery_id = ${tables.gallery.id})`)))
+    .all()
+    .map((g) => g.id);
+}
+
+function childRow(ctx: ServiceContext, dayId: string, childId: string) {
+  const row = shootRow(ctx, childId);
+  if (row.parentId !== dayId) throw notFound("Person");
+  return row;
+}
+
+/** What a person has attached, so the Remove dialog can say what will happen. If anything can't be checked it counts as in use. */
+export function checkChildRemoval(ctx: ServiceContext, dayId: string, childId: string): ChildRemovalCheck {
+  const row = childRow(ctx, dayId, childId);
+  const n = (table: { shootId: any }, t: any) => ctx.db.select({ c: count() }).from(t).where(eq(table.shootId, childId)).get()?.c ?? 0;
+  let files = 0;
+  let unknown = false;
+  if (row.folderPath) {
+    try {
+      const abs = resolveInside(ctx.config.galleriesDir, row.folderPath);
+      if (fs.existsSync(abs)) files = countFiles(abs);
+    } catch {
+      unknown = true;
+    }
+  }
+  const out = {
+    files,
+    galleries: usedGalleryIds(ctx, childId).length,
+    orders: n(tables.order, tables.order),
+    contracts: n(tables.contract, tables.contract),
+    questionnaires: n(tables.questionnaire, tables.questionnaire),
+    bookings: n(tables.schedulerBooking, tables.schedulerBooking),
+  };
+  const inUse = unknown || Object.values(out).some((v) => v > 0);
+  return { ...out, inUse };
+}
+
+/**
+ * Takes a person off a group day. Someone with nothing attached is deleted, along with their empty folders.
+ * Someone with photos, a gallery, an order, a contract, a questionnaire or a booking is only taken off the day:
+ * their shoot, folder and everything in it stay, as an ordinary shoot. Nothing here deletes a file.
+ */
+export function removeChild(ctx: ServiceContext, dayId: string, childId: string) {
+  const row = childRow(ctx, dayId, childId);
+  const check = checkChildRemoval(ctx, dayId, childId);
+  if (check.inUse) {
+    ctx.db.update(shoot).set({ parentId: null, billTo: "self", updatedAt: new Date() }).where(eq(shoot.id, childId)).run();
+    ctx.db.delete(tables.subjectMark).where(and(eq(tables.subjectMark.parentId, dayId), eq(tables.subjectMark.childId, childId))).run();
+    logActivity(ctx, { contactId: row.primaryContactId, shootId: childId, kind: "shoot.detached", summary: `Taken off ${shootRow(ctx, dayId).subject}; kept as its own shoot` });
+    return { removed: false as const, detached: true as const, shootId: childId, children: listChildren(ctx, dayId) };
+  }
+  ctx.db.transaction((tx) => {
+    tx.delete(tables.subjectMark).where(and(eq(tables.subjectMark.parentId, dayId), eq(tables.subjectMark.childId, childId))).run();
+    // Only reached when usedGalleryIds is empty, so whatever is left is an empty draft made for the folder.
+    tx.delete(tables.gallery).where(eq(tables.gallery.shootId, childId)).run();
+    tx.delete(shoot).where(eq(shoot.id, childId)).run();
+  });
+  if (row.folderPath) {
+    // Only folders are removed, and only because the check above found no file in them.
+    try {
+      rmdirTree(resolveInside(ctx.config.galleriesDir, row.folderPath));
+    } catch {
+      /* an empty folder left behind is harmless */
+    }
+  }
+  logActivity(ctx, { contactId: row.primaryContactId, kind: "shoot.removed", summary: `${row.subject} removed from ${shootRow(ctx, dayId).subject}` });
+  return { removed: true as const, detached: false as const, shootId: childId, children: listChildren(ctx, dayId) };
 }
 
 /** Reads a pasted list, one person per line: `Name, email` (email optional; tabs and semicolons work too). */

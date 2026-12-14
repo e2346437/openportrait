@@ -8,6 +8,7 @@ import { incomingSubfolderHooks } from "../extension-hooks.js";
 import { resolveInside, safeSegment } from "./folders.js";
 import { addChild, ensureChildFolder, healChildFolders, folderSettings, getShoot, listChildren, listShoots } from "./shoots.js";
 import { scanPhotos } from "./tether.js";
+import { TRASH_DIR, TRASH_KEEP_MS, moveToTrash } from "../upload/files.js";
 import { ymdIn } from "./time.js";
 
 /** A file still arriving over SFTP keeps changing; leave it alone until it has been quiet this long. */
@@ -152,6 +153,68 @@ export async function moveToShoot(ctx: ServiceContext, shootId: string, paths: s
     } catch (err) {
       fs.rmSync(target, { force: true });
       skip(p, `Couldn't copy it: ${(err as Error).message}`);
+    }
+  }
+  return result;
+}
+
+export interface DeleteResult {
+  deleted: number;
+  bytes: number;
+  skipped: Array<{ path: string; reason: string }>;
+  /** Days the deleted photos stay recoverable in a hidden .deleted folder before they are removed for good. */
+  keepDays: number;
+}
+
+/**
+ * Deletes camera files from Incoming. Each file is moved into the hidden .deleted folder of its camera folder
+ * (the same place photos deleted from a camera wait), and is removed for good after 7 days. A file that is still
+ * arriving is never touched, so a delete can't race the camera.
+ */
+export function deleteIncoming(ctx: ServiceContext, paths: string[]): DeleteResult {
+  const root = path.resolve(ctx.config.incomingDir);
+  const result: DeleteResult = { deleted: 0, bytes: 0, skipped: [], keepDays: Math.round(TRASH_KEEP_MS / 86_400_000) };
+  const skip = (p: string, reason: string) => result.skipped.push({ path: p, reason });
+  for (const p of [...new Set(paths)]) {
+    let src: string;
+    try {
+      src = resolveInside(ctx.config.incomingDir, p);
+    } catch {
+      skip(p, "Not inside Incoming.");
+      continue;
+    }
+    if (src.split(path.sep).includes(TRASH_DIR)) {
+      skip(p, "Not inside Incoming.");
+      continue;
+    }
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(src);
+    } catch {
+      skip(p, "Already moved or removed.");
+      continue;
+    }
+    if (!st.isFile()) {
+      skip(p, "Not a file.");
+      continue;
+    }
+    if (Date.now() - st.mtimeMs < QUIET_MS) {
+      skip(p, "Still arriving from the camera.");
+      continue;
+    }
+    // Each camera folder keeps its own trash; files loose in Incoming use Incoming's.
+    const parts = path.relative(root, src).split(path.sep);
+    const trashRoot = parts.length > 1 ? path.join(root, parts[0]!) : root;
+    try {
+      moveToTrash(trashRoot, src);
+      result.deleted++;
+      result.bytes += st.size;
+      for (let d = path.dirname(src); d !== root && d.startsWith(root); d = path.dirname(d)) {
+        if (fs.readdirSync(d).length) break;
+        fs.rmdirSync(d);
+      }
+    } catch (err) {
+      skip(p, `Couldn't delete it: ${(err as Error).message}`);
     }
   }
   return result;

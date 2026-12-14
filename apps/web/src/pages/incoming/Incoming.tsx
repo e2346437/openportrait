@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Button, Callout, EmptyState, Icon, PageHeader, Panel, Spinner, useToast } from "@openportrait/ui";
+import { Button, Callout, Dialog, EmptyState, Icon, PageHeader, Panel, Spinner, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
 import { plural } from "../../lib/galleries.js";
 import type { TetherSources } from "../../lib/tether.js";
@@ -28,6 +28,22 @@ interface Incoming {
   total: number;
   dir: string;
 }
+interface DeleteResult {
+  deleted: number;
+  bytes: number;
+  skipped: Array<{ path: string; reason: string }>;
+  keepDays: number;
+}
+/** What the delete dialog is asking about: the photos the screen showed, and where they came from. */
+interface DeleteAsk {
+  paths: string[];
+  bytes: number;
+  /** Set when a whole folder is being deleted. */
+  folder?: string;
+  /** Photos in that folder that are still arriving and so will stay. */
+  arriving: number;
+  folders: string[];
+}
 interface MoveResult {
   moved: number;
   skipped: Array<{ path: string; reason: string }>;
@@ -48,6 +64,9 @@ export function IncomingPage() {
   const [moving, setMoving] = useState(false);
   const [result, setResult] = useState<MoveResult | null>(null);
   const [sorting, setSorting] = useState<string | null>(null);
+  const [ask, setAsk] = useState<DeleteAsk | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const days = useLoad<{ items: Array<{ id: string; subject: string; kind: string }> }>("/shoots?status=active&limit=200");
   const groupDays = (days.data?.items ?? []).filter((s) => s.kind === "group_day");
 
@@ -100,6 +119,34 @@ export function IncomingPage() {
     }
   };
 
+  const askSelected = () => {
+    const files = data?.groups.flatMap((g) => g.files).filter((f) => selected.has(f.path)) ?? [];
+    setDeleteError("");
+    setAsk({ paths: files.map((f) => f.path), bytes: files.reduce((n, f) => n + f.size, 0), arriving: 0, folders: picked.map((g) => g.label) });
+  };
+  const askFolder = (g: Group) => {
+    const ready = g.files.filter((f) => f.ready);
+    setDeleteError("");
+    setAsk({ paths: ready.map((f) => f.path), bytes: ready.reduce((n, f) => n + f.size, 0), folder: g.label, arriving: g.files.length - ready.length, folders: [g.label] });
+  };
+  const confirmDelete = async () => {
+    if (!ask) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      const r = await api<DeleteResult>("/incoming/delete", { method: "POST", body: { paths: ask.paths } });
+      setAsk(null);
+      setSelected(new Set());
+      setResult(r.skipped.length ? { moved: 0, skipped: r.skipped, folder: "" } : null);
+      toast(r.deleted ? `Deleted ${plural(r.deleted, "photo")} (${size(r.bytes)}). They're held for ${r.keepDays} days, then removed.` : "Nothing was deleted.", r.deleted ? "ok" : "bad");
+      await reload();
+    } catch (e) {
+      setDeleteError((e as Error).message);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <>
       <PageHeader title="Incoming" description="Photos sent from your camera, waiting to be sorted into a shoot's RAW folder." actions={<Link className="btn" to="/studio/tether"><Icon name="lan" /> Tethering</Link>} />
@@ -115,7 +162,7 @@ export function IncomingPage() {
       ) : (
         <div className="stack">
           <Callout tone="info" title="Prefer Lightroom or Aftershoot?">
-            You can open this folder straight from your computer instead. On your network it's the share that's mapped to <span className="mono">{data.dir}</span>. Nothing here is ever deleted or shown to clients.
+            You can open this folder straight from your computer instead. On your network it's the share that's mapped to <span className="mono">{data.dir}</span>. Nothing here is shown to clients, and nothing is deleted unless you choose to.
           </Callout>
 
           {result?.skipped.length ? (
@@ -153,6 +200,9 @@ export function IncomingPage() {
                         ) : null}
                         <Button size="sm" onClick={() => toggleGroup(g)} disabled={ready.length === 0}>
                           {all ? "Clear" : `Select all ${ready.length}`}
+                        </Button>
+                        <Button size="sm" variant="danger" icon="trash" onClick={() => askFolder(g)} disabled={ready.length === 0} aria-label={`Delete folder ${g.label}`}>
+                          Delete folder…
                         </Button>
                       </div>
                     )}
@@ -192,6 +242,9 @@ export function IncomingPage() {
               <Button size="sm" variant="primary" onClick={move} disabled={!target || moving}>
                 {moving ? "Moving…" : "Move to shoot"}
               </Button>
+              <Button size="sm" icon="trash" onClick={askSelected}>
+                Delete…
+              </Button>
               <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
                 Clear
               </Button>
@@ -201,6 +254,30 @@ export function IncomingPage() {
           ) : null}
         </div>
       )}
+
+      <Dialog
+        open={ask !== null}
+        onClose={() => (deleting ? undefined : setAsk(null))}
+        title={ask?.folder ? `Delete the folder “${ask.folder}”?` : `Delete ${plural(ask?.paths.length ?? 0, "photo")}?`}
+        description={`${plural(ask?.paths.length ?? 0, "photo")} · ${size(ask?.bytes ?? 0)}${ask?.folder ? "" : ` · from ${ask?.folders.join(", ")}`}`}
+        footer={
+          <>
+            <Button onClick={() => setAsk(null)} disabled={deleting}>Cancel</Button>
+            <Button variant="danger" icon="trash" loading={deleting} onClick={() => void confirmDelete()}>
+              {ask?.paths.length === 1 ? "Delete photo" : `Delete ${ask?.paths.length ?? 0} photos`}
+            </Button>
+          </>
+        }
+      >
+        <div className="stack">
+          <p>
+            {ask?.folder ? "Every photo in this folder will be deleted. " : "These photos will be deleted. "}
+            They leave Incoming right away and aren't in any shoot or gallery. They are held in a hidden <span className="mono">.deleted</span> folder for 7 days, so an administrator can still put them back from the share, and are then removed from the disk for good.
+          </p>
+          {ask?.arriving ? <p className="hint">{plural(ask.arriving, "photo")} still arriving from the camera will stay.</p> : null}
+          {deleteError ? <Callout tone="bad" title="Couldn't delete">{deleteError}</Callout> : null}
+        </div>
+      </Dialog>
     </>
   );
 }

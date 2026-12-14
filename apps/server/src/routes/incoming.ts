@@ -1,7 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { requireUser } from "../auth.js";
-import { addMark, applyMarks, listIncoming, listMarks, moveToShoot, removeMark, sortByNameCards } from "../domain/incoming.js";
+import { tables } from "@openportrait/db";
+import { addMark, deleteIncoming, applyMarks, listIncoming, listMarks, moveToShoot, removeMark, sortByNameCards } from "../domain/incoming.js";
 import { serviceContext } from "./crm.js";
 import { parse } from "../validate.js";
 
@@ -15,6 +16,15 @@ export async function incomingRoutes(app: FastifyInstance) {
     const body = parse(z.object({ shootId: z.string().min(1, "Choose a shoot."), paths: z.array(z.string().min(1)).min(1, "Choose at least one photo.").max(2000) }), req.body ?? {}, reply);
     if (!body) return;
     return moveToShoot(serviceContext(app, req), body.shootId, body.paths);
+  });
+
+  /** Deletes the photos the screen listed (a selection, or a whole folder's worth). They wait 7 days in a hidden trash. */
+  app.post("/delete", async (req, reply) => {
+    const body = parse(z.object({ paths: z.array(z.string().min(1)).min(1, "Choose at least one photo.").max(10000) }), req.body ?? {}, reply);
+    if (!body) return;
+    const result = deleteIncoming(serviceContext(app, req), body.paths);
+    if (result.deleted) app.ctx.db.insert(tables.auditLog).values({ userId: req.user!.id, action: "incoming.deleted", detail: { photos: result.deleted, bytes: result.bytes, folders: [...new Set(body.paths.map((p) => p.split("/").slice(0, -1).join("/")))].slice(0, 20) }, ip: app.ctx.ip(req) }).run();
+    return result;
   });
 
   /** Splits one group day's frames into people, using the frames that show each person's name. */

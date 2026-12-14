@@ -268,5 +268,7 @@ export function sweepTrash(incomingDir: string, keepMs = TRASH_KEEP_MS, now = Da
     return 0;
   }
   for (const l of logins) if (l.isDirectory() && !l.name.startsWith(".")) empty(path.join(incomingDir, l.name, TRASH_DIR), 0);
+  // Files deleted from the Incoming screen that sat directly in Incoming (no camera folder) wait here.
+  empty(path.join(incomingDir, TRASH_DIR), 0);
   return removed;
 }

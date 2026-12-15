@@ -123,6 +123,30 @@ describe("group days", () => {
     expect(a.body.child.folderPath).not.toBe(b.body.child.folderPath);
   });
 
+  it("does not let a cancelled person with no folder on the share push a new person to (2)", async () => {
+    const day = await makeDay();
+    const old = (await call("POST", `/shoots/${day}/people`, { name: "Kim Ray", email: "kim@example.com" })).body.child;
+    fs.writeFileSync(path.join(galleries, old.folderPath, "Originals", "RAW", "a.jpg"), "x");
+    // kept as its own shoot because it has a photo, then cancelled and its folder lost
+    expect((await call("DELETE", `/shoots/${day}/people/${old.id}`)).body).toMatchObject({ detached: true });
+    await call("PATCH", `/shoots/${old.id}`, { status: "cancelled" });
+    fs.rmSync(path.join(galleries, old.folderPath), { recursive: true, force: true });
+    const fresh = (await call("POST", `/shoots/${day}/people`, { name: "Kim Ray", email: "kim2@example.com" })).body.child;
+    expect(fresh.folderPath).toBe(old.folderPath);
+    expect(fresh.folderPath.endsWith("(2)")).toBe(false);
+    expect((await call("GET", `/shoots/${old.id}`)).body.folderPath).toBeNull();
+  });
+
+  it("still gives (2) when the cancelled person's folder is on the share", async () => {
+    const day = await makeDay();
+    const old = (await call("POST", `/shoots/${day}/people`, { name: "Kim Ray", email: "kim@example.com" })).body.child;
+    fs.writeFileSync(path.join(galleries, old.folderPath, "Originals", "RAW", "a.jpg"), "x");
+    await call("DELETE", `/shoots/${day}/people/${old.id}`);
+    await call("PATCH", `/shoots/${old.id}`, { status: "cancelled" });
+    const fresh = (await call("POST", `/shoots/${day}/people`, { name: "Kim Ray", email: "kim2@example.com" })).body.child;
+    expect(fresh.folderPath).toBe(`${old.folderPath} (2)`);
+  });
+
   it("uses the day's billing default for new people, and rejects bad input", async () => {
     const day = await makeDay("parent");
     expect((await call("POST", `/shoots/${day}/people`, { name: "Jane Smith" })).body.child.billTo).toBe("parent");

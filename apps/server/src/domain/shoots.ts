@@ -356,20 +356,39 @@ export function removeShootContact(ctx: ServiceContext, shootId: string, contact
 
 // ---- folders ----
 
+/**
+ * A shoot's recorded folder only holds a name while it is real. A cancelled shoot whose folder is no longer on the share
+ * (removed, moved, never made) is a stale claim: it must not push a new shoot to "Name (2)".
+ */
+function staleClaim(ctx: ServiceContext, r: { status: string; folderPath: string | null }): boolean {
+  if (r.status !== "cancelled" || !r.folderPath) return false;
+  try {
+    return !fs.existsSync(resolveInside(ctx.config.galleriesDir, r.folderPath));
+  } catch {
+    return false; // can't tell, so keep the claim
+  }
+}
+
 function folderTaken(ctx: ServiceContext, rel: string, ignoreShootId?: string): boolean {
   const lower = rel.toLowerCase();
   const inDb = ctx.db
-    .select({ id: shoot.id })
+    .select({ id: shoot.id, status: shoot.status, folderPath: shoot.folderPath })
     .from(shoot)
     .where(sql`lower(${shoot.folderPath}) = ${lower}`)
     .all()
-    .some((r) => r.id !== ignoreShootId);
+    .some((r) => r.id !== ignoreShootId && !staleClaim(ctx, r));
   if (inDb) return true;
   try {
     return fs.existsSync(resolveInside(ctx.config.galleriesDir, rel));
   } catch {
     return true;
   }
+}
+
+/** Called just before a shoot takes `rel`: a cancelled shoot's stale record of it is cleared, so two shoots never share a path. */
+function releaseStaleClaims(ctx: ServiceContext, rel: string, takerId: string) {
+  const rows = ctx.db.select({ id: shoot.id, status: shoot.status, folderPath: shoot.folderPath }).from(shoot).where(sql`lower(${shoot.folderPath}) = ${rel.toLowerCase()}`).all();
+  for (const r of rows) if (r.id !== takerId && staleClaim(ctx, r)) ctx.db.update(shoot).set({ folderPath: null }).where(eq(shoot.id, r.id)).run();
 }
 
 function folderValues(ctx: ServiceContext, id: string): FolderValues | null {
@@ -401,6 +420,7 @@ export function ensureFolder(ctx: ServiceContext, id: string): string | null {
   const rel = renderFolder(folderSettings(ctx).pattern, values);
   if (!rel) return "The folder pattern produced an empty name. Check Settings > Galleries.";
   const unique = uniqueFolder(rel, (c) => folderTaken(ctx, c, id));
+  releaseStaleClaims(ctx, unique, id);
   try {
     createShootFolder(ctx.config.galleriesDir, unique, subdirsToCreate(ctx, row.kind));
   } catch (err) {
@@ -434,6 +454,7 @@ export function renameFolder(ctx: ServiceContext, id: string) {
   }
   const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, id));
   if (target === row.folderPath) return getShoot(ctx, id);
+  releaseStaleClaims(ctx, target, id);
   try {
     const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
     const to = resolveInside(ctx.config.galleriesDir, target);
@@ -474,6 +495,7 @@ function renameChildFolder(ctx: ServiceContext, row: typeof shoot.$inferSelect) 
   if (wanted === row.folderPath) return getShoot(ctx, row.id);
   const target = uniqueFolder(wanted, (c) => c !== row.folderPath && folderTaken(ctx, c, row.id));
   if (target === row.folderPath) return getShoot(ctx, row.id);
+  releaseStaleClaims(ctx, target, row.id);
   try {
     const from = resolveInside(ctx.config.galleriesDir, row.folderPath);
     const to = resolveInside(ctx.config.galleriesDir, target);
@@ -608,6 +630,7 @@ export function ensureChildFolder(ctx: ServiceContext, id: string): string | nul
   if (!parent?.folderPath) return "Add a date to the day first, so its folder exists.";
   const seg = safeSegment(row.subject) || "Person";
   const unique = uniqueFolder(`${parent.folderPath}/${seg}`, (c) => folderTaken(ctx, c, id));
+  releaseStaleClaims(ctx, unique, id);
   try {
     createShootFolder(ctx.config.galleriesDir, unique, subdirsToCreate(ctx));
   } catch (err) {

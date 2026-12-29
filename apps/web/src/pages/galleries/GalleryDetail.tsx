@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { Button, Callout, CopyValue, Dialog, EmptyState, Icon, PageHeader, Spinner, StatusChip, Tabs, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
@@ -206,6 +206,8 @@ export function GalleryDetailPage() {
 
 function PublishDialog({ open, onClose, live, url, initial, onPublish }: { open: boolean; onClose: () => void; live: boolean; url: string; initial: DownloadLock; onPublish: (lock: DownloadLock) => Promise<boolean> }) {
   const [lock, setLock] = useState<DownloadLock>(initial);
+  // Unique per dialog: the gallery Settings tab behind it has its own "download lock" radios, and a shared name makes the browser treat them as one group.
+  const lockName = useId();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const wasOpen = useRef(false);
@@ -255,7 +257,7 @@ function PublishDialog({ open, onClose, live, url, initial, onPublish }: { open:
           <legend className="sr-only">When can clients download?</legend>
           {(Object.keys(LOCK_LABELS) as DownloadLock[]).map((k) => (
             <label key={k} className="opt">
-              <input type="radio" name="lock" checked={lock === k} onChange={() => setLock(k)} />
+              <input type="radio" name={lockName} checked={lock === k} onChange={() => setLock(k)} />
               <span className="t">
                 <b>{LOCK_LABELS[k].title}</b>
                 <span>{LOCK_LABELS[k].body}</span>

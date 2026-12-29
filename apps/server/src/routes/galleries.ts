@@ -16,7 +16,7 @@ import { checkIn, checkoutView, startCheckout } from "../domain/storage-checkout
 import { archiveFile, archiveGallery, archivesOf, defaultExpiry, expiryMonths, restoreArchive } from "../domain/gallery-expiry.js";
 import { serviceContext } from "./crm.js";
 
-const { gallery, gallerySet, photo, ingestFolder, favoriteList, favoriteSelection, favoriteItem, galleryView, downloadEvent, galleryVisitor, emailLog } = tables;
+const { shoot, gallery, gallerySet, photo, ingestFolder, favoriteList, favoriteSelection, favoriteItem, galleryView, downloadEvent, galleryVisitor, emailLog } = tables;
 
 const lock = z.enum(["until_paid", "highlights_early", "none"]);
 const focal = z.number().min(0).max(100);
@@ -134,6 +134,15 @@ export async function galleryRoutes(app: FastifyInstance) {
         .map((r) => [r.galleryId, r.n]),
     );
     const unmatched = db.select({ n: count() }).from(ingestFolder).where(eq(ingestFolder.state, "unmatched")).get()?.n ?? 0;
+    // A subgallery is the gallery of a shoot that sits under a group day; its parent is the group day's own gallery.
+    const parentShoot = new Map(db.select({ id: shoot.id, parentId: shoot.parentId }).from(shoot).where(isNotNull(shoot.parentId)).all().map((r) => [r.id, r.parentId as string]));
+    const galleryOfShoot = new Map<string, (typeof rows)[number]>();
+    for (const g of rows) if (g.shootId && !galleryOfShoot.has(g.shootId)) galleryOfShoot.set(g.shootId, g);
+    const parentOf = (g: (typeof rows)[number]) => {
+      const pid = g.shootId ? parentShoot.get(g.shootId) : undefined;
+      const parent = pid ? galleryOfShoot.get(pid) : undefined;
+      return parent && parent.id !== g.id ? parent : null;
+    };
     return {
       unmatched,
       galleries: rows.map((g) => ({
@@ -143,6 +152,8 @@ export async function galleryRoutes(app: FastifyInstance) {
         status: g.status,
         shootId: g.shootId,
         shootFolder: g.shootFolder,
+        parentGalleryId: parentOf(g)?.id ?? null,
+        parentTitle: parentOf(g)?.title ?? null,
         sourceMissing: g.sourceMissing,
         photoCount: counts.get(g.id)?.total ?? 0,
         processing: counts.get(g.id)?.pending ?? 0,

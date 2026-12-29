@@ -645,6 +645,32 @@ describe("gallery emails", () => {
   });
 });
 
+describe("gallery email recipients", () => {
+  it("suggests the shoot's main contact, linked people and company members, once each, and skips archived or address-less ones", async () => {
+    const type = (await studio("GET", "/shoot-types")).json().types[0];
+    const mk = async (b: object) => {
+      const r = (await studio("POST", "/contacts", b)).json();
+      return (r.contact?.id ?? r.id) as string;
+    };
+    const main = await mk({ firstName: "Main", lastName: "Contact", email: "main@example.org" });
+    const member = await mk({ firstName: "Mia", lastName: "Member", email: "mia@example.org" });
+    const noMail = await mk({ firstName: "No", lastName: "Mail" });
+    const linked = await mk({ firstName: "Lin", lastName: "Ked", email: "linked@example.org" });
+    const org = (await studio("POST", "/households", { name: "Example Co", kind: "company" })).json();
+    const orgId = (org.household?.id ?? org.id) as string;
+    for (const c of [main, member, noMail]) await studio("PUT", `/households/${orgId}/members/${c}`);
+    const made = (await studio("POST", "/shoots", { primaryContactId: main, shootTypeId: type.id, householdId: orgId, events: [{ startsAt: Date.UTC(2026, 10, 20, 15), endsAt: Date.UTC(2026, 10, 20, 17) }] })).json().shoot;
+    await studio("PUT", `/shoots/${made.id}/contacts/${linked}`, {});
+    await jpeg(path.join(share, made.folder.path, "Gallery/a.jpg"), red);
+    await studio("POST", "/ingest/rescan");
+    await app.ctx.jobs.drain();
+    const gid = (await studio("GET", "/galleries")).json().galleries[0].id;
+    const panel = (await studio("GET", `/galleries/${gid}/email`)).json();
+    expect(panel.shootId).toBe(made.id);
+    expect(panel.recipients.map((r: { email: string }) => r.email).sort()).toEqual(["linked@example.org", "main@example.org", "mia@example.org"]);
+  });
+});
+
 describe("visitor email proof (SEC-012)", () => {
   it("won't let a visitor act as an address they can't read, and locks out guessing", async () => {
     const smtp = { host: "smtp.example.com", port: 587, security: "starttls", user: "u", password: "pw-secret", fromName: "Test Studio", fromAddress: "hello@example.com" };

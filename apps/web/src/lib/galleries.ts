@@ -139,6 +139,8 @@ export interface GallerySummary {
   status: "draft" | "live" | "archived";
   shootId: string | null;
   shootFolder: string;
+  parentGalleryId: string | null;
+  parentTitle: string | null;
   sourceMissing: boolean;
   photoCount: number;
   processing: number;

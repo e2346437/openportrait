@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { Button, Callout, EmptyState, Icon, PageHeader, Panel, StatusChip, useToast } from "@openportrait/ui";
+import { Button, Callout, EmptyState, Icon, PageHeader, Panel, Segmented, StatusChip, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
 import { focalPos, plural, timeAgo, type GallerySummary, type InboxFolder } from "../../lib/galleries.js";
+
+type ViewMode = "list" | "tree";
+const VIEW_KEY = "op.galleries.view";
 
 export function GalleriesListPage() {
   const toast = useToast();
@@ -12,6 +15,18 @@ export function GalleriesListPage() {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [creating, setCreating] = useState<string | null>(null);
+  const [view, setViewState] = useState<ViewMode>(() => (localStorage.getItem(VIEW_KEY) === "tree" ? "tree" : "list"));
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const setView = (v: ViewMode) => {
+    setViewState(v);
+    localStorage.setItem(VIEW_KEY, v);
+  };
+  const toggle = (id: string) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (!n.delete(id)) n.add(id);
+      return n;
+    });
 
   const load = useCallback(async () => {
     try {
@@ -35,6 +50,19 @@ export function GalleriesListPage() {
     const t = window.setInterval(load, 4000);
     return () => window.clearInterval(t);
   }, [busy, load]);
+
+  // Galleries whose parent is not in the list stay top level so nothing disappears.
+  const tree = useMemo(() => {
+    const all = galleries ?? [];
+    const ids = new Set(all.map((g) => g.id));
+    const kids = new Map<string, GallerySummary[]>();
+    const tops: GallerySummary[] = [];
+    for (const g of all) {
+      if (g.parentGalleryId && ids.has(g.parentGalleryId)) kids.set(g.parentGalleryId, [...(kids.get(g.parentGalleryId) ?? []), g]);
+      else tops.push(g);
+    }
+    return { tops, kids };
+  }, [galleries]);
 
   const rescan = async () => {
     setScanning(true);
@@ -76,9 +104,20 @@ export function GalleriesListPage() {
         title="Galleries"
         description="Photos on your gallery share become client galleries. Export from Lightroom or Aftershoot into a shoot's Gallery folder and they show up here."
         actions={
-          <Button icon="refresh" loading={scanning} onClick={rescan}>
-            Check for new photos
-          </Button>
+          <>
+            <Segmented
+              label="Galleries view"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "list", label: "List" },
+                { value: "tree", label: "Subgalleries" },
+              ]}
+            />
+            <Button icon="refresh" loading={scanning} onClick={rescan}>
+              Check for new photos
+            </Button>
+          </>
         }
       />
 
@@ -147,37 +186,68 @@ export function GalleriesListPage() {
       {galleries && galleries.length ? (
         <Panel>
           <ul className="gl-list">
-            {galleries.map((g) => (
-              <li key={g.id}>
-                <Link to={g.id} className="gl-row">
-                  <div className="gl-thumb" style={g.cover ? { backgroundImage: `url(${g.cover.thumb}), url(${g.cover.placeholder ?? ""})`, backgroundPosition: focalPos(g.coverFocalX, g.coverFocalY) } : undefined}>
-                    {!g.cover ? <Icon name="image" /> : null}
-                  </div>
-                  <div className="gl-main">
-                    <b>{g.title}</b>
-                    <span className="muted mono">{g.shootFolder}</span>
-                  </div>
-                  <div className="gl-stats">
-                    <span>
-                      <Icon name="image" /> {g.photoCount.toLocaleString()}
-                    </span>
-                    {g.submittedFavorites ? (
-                      <span title="Favorite lists sent by clients">
-                        <Icon name="heart" /> {g.submittedFavorites}
-                      </span>
-                    ) : null}
-                  </div>
-                  <div className="gl-status">
-                    {g.sourceMissing ? <StatusChip tone="bad">Folder missing</StatusChip> : null}
-                    {g.processing ? <StatusChip tone="info" pulse>Preparing {g.processing}</StatusChip> : null}
-                    <StatusChip tone={g.status === "live" ? "ok" : "neutral"}>{g.status === "live" ? "Shared" : g.status === "archived" ? "Archived" : "Draft"}</StatusChip>
-                  </div>
-                </Link>
-              </li>
-            ))}
+            {(view === "tree" ? tree.tops : galleries).map((g) => {
+              const kids = view === "tree" ? tree.kids.get(g.id) ?? [] : [];
+              const expanded = open.has(g.id);
+              return (
+                <li key={g.id}>
+                  <GalleryRow g={g} showParent={view === "list"} showGap={view === "tree"} kids={kids.length} expanded={expanded} onToggle={() => toggle(g.id)} />
+                  {kids.length && expanded ? (
+                    <ul className="gl-sub" id={`gl-sub-${g.id}`}>
+                      {kids.map((k) => (
+                        <li key={k.id}>
+                          <GalleryRow g={k} showParent={false} kids={0} expanded={false} onToggle={() => {}} sub />
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </li>
+              );
+            })}
           </ul>
         </Panel>
       ) : null}
     </>
+  );
+}
+
+function GalleryRow({ g, showParent, showGap, kids, expanded, onToggle, sub }: { g: GallerySummary; showParent: boolean; showGap?: boolean; kids: number; expanded: boolean; onToggle: () => void; sub?: boolean }) {
+  return (
+    <div className={`gl-item${sub ? " is-sub" : ""}`}>
+      {kids ? (
+        <button type="button" className="gl-toggle" aria-expanded={expanded} aria-controls={`gl-sub-${g.id}`} aria-label={`${expanded ? "Hide" : "Show"} ${plural(kids, "subgallery")} of ${g.title}`} onClick={onToggle}>
+          <Icon name="chevronRight" />
+          <span className="gl-toggle-ct">{kids}</span>
+        </button>
+      ) : sub || !showGap ? null : (
+        <span className="gl-toggle-gap" aria-hidden="true" />
+      )}
+      <Link to={g.id} className="gl-row">
+                    <div className="gl-thumb" style={g.cover ? { backgroundImage: `url(${g.cover.thumb}), url(${g.cover.placeholder ?? ""})`, backgroundPosition: focalPos(g.coverFocalX, g.coverFocalY) } : undefined}>
+                      {!g.cover ? <Icon name="image" /> : null}
+                    </div>
+                    <div className="gl-main">
+                      <b>{g.title}</b>
+                      <span className="muted mono">{g.shootFolder}</span>
+                    </div>
+                    <div className="gl-stats">
+                      <span>
+                        <Icon name="image" /> {g.photoCount.toLocaleString()}
+                      </span>
+                      {g.submittedFavorites ? (
+                        <span title="Favorite lists sent by clients">
+                          <Icon name="heart" /> {g.submittedFavorites}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="gl-status">
+                      {g.sourceMissing ? <StatusChip tone="bad">Folder missing</StatusChip> : null}
+                      {g.processing ? <StatusChip tone="info" pulse>Preparing {g.processing}</StatusChip> : null}
+                      {showParent && g.parentTitle ? <StatusChip tone="info">Subgallery of {g.parentTitle}</StatusChip> : null}
+                      {sub ? <StatusChip tone="info">Subgallery</StatusChip> : null}
+                      <StatusChip tone={g.status === "live" ? "ok" : "neutral"}>{g.status === "live" ? "Shared" : g.status === "archived" ? "Archived" : "Draft"}</StatusChip>
+                    </div>
+                  </Link>
+    </div>
   );
 }

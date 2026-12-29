@@ -261,8 +261,6 @@ section.next { border-top: 1px solid var(--g-line); padding: var(--s7) max(16px,
 .hero-back:hover { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
 .hero-back svg { width: 16px; height: 16px; }
 
-/* Subgalleries: a day's gallery lists each included person's folder above its own photos. */
-.subgals { max-width: 1400px; margin: 0 auto; padding: var(--s6) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
-.subgals h2 { font: 500 15px / 1.2 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: var(--g-ink-2); margin: 0; }
-.subgals .setcards { padding-left: 0; padding-right: 0; padding-top: var(--s4); text-decoration: none; }
-.subgals a.setcard { text-decoration: none; }
+/* Subgalleries: a day's gallery lists each included person's folder above its own photos. Same tiles as the "Choose a folder" landing; the row is as wide as the tiles it holds (see ClientGallery.tsx), up to the landing's 960px, so one person's tile is the size of one of two main-gallery folders instead of stretching across the page. */
+.landing.subgals { padding-bottom: var(--s4); }
+.landing.subgals a.setcard { text-decoration: none; }

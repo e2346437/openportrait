@@ -322,9 +322,9 @@ export function ClientGalleryPage() {
         ) : null}
 
         {!currentSet && data.subgalleries.length ? (
-          <section className="subgals" aria-labelledby="subgals-h">
+          <section className="landing subgals" aria-labelledby="subgals-h">
             <h2 id="subgals-h">Subgalleries</h2>
-            <div className="setcards">
+            <div className="setcards" style={{ maxWidth: Math.min(960, data.subgalleries.length * 470 + (data.subgalleries.length - 1) * 20) }}>
               {data.subgalleries.map((t) => (
                 <a key={t.id} className="setcard" href={`/g/${encodeURIComponent(t.id)}?via=${encodeURIComponent(slug)}`}>
                   <div className="sc-img" style={t.cover ? { backgroundImage: `url(${t.cover.preview}), url(${t.cover.placeholder ?? ""})`, backgroundPosition: focalPos(t.coverFocalX, t.coverFocalY) } : undefined} />

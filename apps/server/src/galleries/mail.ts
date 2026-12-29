@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { tables } from "@openportrait/db";
 import { composeEmail, emailConfigured, queueEmail } from "../domain/email.js";
 import { DomainError, linkTo, type ServiceContext } from "../domain/context.js";
@@ -15,17 +15,25 @@ export interface Recipient {
   contactId: string | null;
 }
 
-/** Who a gallery can be emailed to: the people on its shoot, then anyone who registered to view it. */
+/**
+ * Who a gallery can be emailed to: the shoot's main contact, the people linked to the shoot, the members of the
+ * company or family the shoot is for, then anyone who registered to view it. This only fills the "To" list for the
+ * owner; it does not change who can open the gallery.
+ */
 export function recipientsFor(ctx: ServiceContext, g: Gallery): Recipient[] {
   const out = new Map<string, Recipient>();
+  const cols = { id: contact.id, firstName: contact.firstName, lastName: contact.lastName, company: contact.company, email: contact.email };
+  const add = (r: { id: string; firstName: string; lastName: string; company: string | null; email: string | null }) => {
+    if (r.email && EMAIL.test(r.email) && !out.has(r.email.toLowerCase())) out.set(r.email.toLowerCase(), { name: displayName(r), email: r.email, contactId: r.id });
+  };
   if (g.shootId) {
-    const rows = ctx.db
-      .select({ id: contact.id, firstName: contact.firstName, lastName: contact.lastName, company: contact.company, email: contact.email })
-      .from(shootContact)
-      .innerJoin(contact, eq(contact.id, shootContact.contactId))
-      .where(eq(shootContact.shootId, g.shootId))
-      .all();
-    for (const r of rows) if (r.email && EMAIL.test(r.email)) out.set(r.email.toLowerCase(), { name: displayName(r), email: r.email, contactId: r.id });
+    const s = ctx.db.select({ primaryContactId: shoot.primaryContactId, householdId: shoot.householdId }).from(shoot).where(eq(shoot.id, g.shootId)).get();
+    if (s) {
+      const primary = ctx.db.select(cols).from(contact).where(eq(contact.id, s.primaryContactId)).get();
+      if (primary) add(primary);
+      for (const r of ctx.db.select(cols).from(shootContact).innerJoin(contact, eq(contact.id, shootContact.contactId)).where(eq(shootContact.shootId, g.shootId)).all()) add(r);
+      if (s.householdId) for (const r of ctx.db.select(cols).from(contact).where(and(eq(contact.householdId, s.householdId), isNull(contact.archivedAt))).all()) add(r);
+    }
   }
   for (const v of ctx.db.select().from(galleryVisitor).where(eq(galleryVisitor.galleryId, g.id)).all()) {
     const key = v.email.toLowerCase();
@@ -64,6 +72,7 @@ export function emailPanel(ctx: ServiceContext, g: Gallery) {
     configured: emailConfigured(ctx.settings),
     live: g.status === "live",
     hasUrl: /^https?:\/\//.test(ctx.publicUrl?.() ?? ""),
+    shootId: g.shootId,
     recipients,
     ...defaultMessage(ctx, g, recipients[0]?.name.split(" ")[0]),
     link: galleryLink(ctx, g),

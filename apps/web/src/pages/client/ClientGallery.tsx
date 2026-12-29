@@ -321,21 +321,6 @@ export function ClientGalleryPage() {
           </p>
         ) : null}
 
-        {!currentSet && data.subgalleries.length ? (
-          <section className="landing subgals" aria-labelledby="subgals-h">
-            <h2 id="subgals-h">Subgalleries</h2>
-            <div className="setcards" style={{ maxWidth: Math.min(960, data.subgalleries.length * 470 + (data.subgalleries.length - 1) * 20) }}>
-              {data.subgalleries.map((t) => (
-                <a key={t.id} className="setcard" href={`/g/${encodeURIComponent(t.id)}?via=${encodeURIComponent(slug)}`}>
-                  <div className="sc-img" style={t.cover ? { backgroundImage: `url(${t.cover.preview}), url(${t.cover.placeholder ?? ""})`, backgroundPosition: focalPos(t.coverFocalX, t.coverFocalY) } : undefined} />
-                  <b>{t.name}</b>
-                  <span>{plural(t.count, "photo")}</span>
-                </a>
-              ))}
-            </div>
-          </section>
-        ) : null}
-
         {showCards && !currentSet && !allPhotos ? (
           <section className="landing" aria-labelledby="choose-set">
             <h2 id="choose-set">Choose a folder</h2>
@@ -378,6 +363,21 @@ export function ClientGalleryPage() {
             )}
           </>
         )}
+
+        {!currentSet && data.subgalleries.length ? (
+          <section className="landing subgals" aria-labelledby="subgals-h">
+            <h2 id="subgals-h">Subgalleries</h2>
+            <div className="setcards" style={{ maxWidth: Math.min(960, data.subgalleries.length * 470 + (data.subgalleries.length - 1) * 20) }}>
+              {data.subgalleries.map((t) => (
+                <a key={t.id} className="setcard" href={`/g/${encodeURIComponent(t.id)}?via=${encodeURIComponent(slug)}`}>
+                  <div className="sc-img" style={t.cover ? { backgroundImage: `url(${t.cover.preview}), url(${t.cover.placeholder ?? ""})`, backgroundPosition: focalPos(t.coverFocalX, t.coverFocalY) } : undefined} />
+                  <b>{t.name}</b>
+                  <span>{plural(t.count, "photo")}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
       </main>
 
       {data.photos.length ? (

@@ -5,7 +5,6 @@ import { api } from "../lib/api.js";
 import { SHOOT_STATUS, type ShootDetail } from "../lib/types.js";
 import { useSubmit } from "../lib/useForm.js";
 import { GroupDayBilling } from "./GroupDayBilling.js";
-import { GroupDayMaster } from "./GroupDayMaster.js";
 
 const BILLING = {
   self: "Each person is billed on their own",
@@ -18,6 +17,7 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
   const [pasting, setPasting] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [include, setInclude] = useState(true);
   const [removing, setRemoving] = useState<{ id: string; subject: string } | null>(null);
 
   const convert = useSubmit(async () => {
@@ -33,12 +33,28 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
     }
   };
   const add = useSubmit(async () => {
-    const r = await api<{ child: { subject: string }; matched: boolean; duplicate: boolean; folderError: string | null }>(`/shoots/${shoot.id}/people`, { method: "POST", body: { name, email } });
+    const r = await api<{ child: { subject: string }; matched: boolean; duplicate: boolean; folderError: string | null }>(`/shoots/${shoot.id}/people`, { method: "POST", body: { name, email, include } });
     setName("");
     setEmail("");
     await onChange(await api<ShootDetail>(`/shoots/${shoot.id}`));
     toast(r.duplicate ? `${r.child.subject} was already on the list` : r.matched ? `${r.child.subject} added, matched to an existing client` : `${r.child.subject} added`);
   });
+  const setSubgalleries = async (on: boolean) => {
+    try {
+      await onChange(await api<ShootDetail>(`/shoots/${shoot.id}`, { method: "PATCH", body: { subgalleries: on } }));
+      toast(on ? "Subgalleries are on" : "Subgalleries are off");
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "That didn't save.", "bad");
+    }
+  };
+  const toggleIncluded = async (id: string, on: boolean) => {
+    try {
+      await api(`/shoots/${id}`, { method: "PATCH", body: { showOnMaster: on } });
+      await onChange(await api<ShootDetail>(`/shoots/${shoot.id}`));
+    } catch (err) {
+      toast(err instanceof Error ? err.message : "That didn't save.", "bad");
+    }
+  };
   const go = async (e: FormEvent) => {
     e.preventDefault();
     await add.submit();
@@ -73,12 +89,20 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
         ) : (
           <ul aria-label="People on this day" style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 2 }}>
             {shoot.children.map((c) => (
-              <li key={c.id} style={{ display: "flex", alignItems: "center", gap: 10, padding: "8px 0", borderBottom: "1px solid var(--line, rgba(0,0,0,.08))" }}>
-                <Link to={`/studio/shoots/${c.id}`} style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+              <li key={c.id} style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8, padding: "8px 0", borderBottom: "1px solid var(--line, rgba(0,0,0,.08))" }}>
+                <Link to={`/studio/shoots/${c.id}`} style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>
                   <b>{c.subject}</b>
                   {c.email ? <small style={{ display: "block", opacity: 0.7 }}>{c.email}</small> : null}
                 </Link>
-                {!c.showOnMaster ? <StatusChip tone="neutral">Off master page</StatusChip> : null}
+                <button
+                  type="button"
+                  className="chip-button"
+                  aria-pressed={c.showOnMaster}
+                  aria-label={`${c.subject}: ${c.showOnMaster ? "in subgalleries. Choose to leave out." : "not in subgalleries. Choose to include."}`}
+                  onClick={() => void toggleIncluded(c.id, !c.showOnMaster)}
+                >
+                  <StatusChip tone={c.showOnMaster ? "ok" : "neutral"}>{c.showOnMaster ? "In subgalleries" : "Not in subgalleries"}</StatusChip>
+                </button>
                 <StatusChip tone={SHOOT_STATUS[c.status].tone}>{SHOOT_STATUS[c.status].label}</StatusChip>
                 <Button size="sm" variant="ghost" className="icon" icon="trash" aria-label={`Remove ${c.subject} from this day`} onClick={() => setRemoving({ id: c.id, subject: c.subject })} />
               </li>
@@ -97,6 +121,13 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
           <Field label="Email" hint="Optional. A matching client is reused.">
             {(p) => <TextInput {...p} type="email" autoComplete="off" value={email} maxLength={200} onChange={(e) => setEmail(e.target.value)} />}
           </Field>
+          <label className="span-2 include-check">
+            <input type="checkbox" checked={include} onChange={(e) => setInclude(e.target.checked)} />
+            <span>
+              <b>Include in Master Gallery</b>
+              <small>Shows this person's gallery as a folder on the day's gallery. Untick to leave them out.</small>
+            </span>
+          </label>
           <div className="form-actions span-2">
             <Button type="submit" variant="primary" icon="plus" loading={add.busy} disabled={!name.trim()}>
               Add person
@@ -105,7 +136,23 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
         </form>
       </Panel>
 
-      <GroupDayMaster shootId={shoot.id} />
+      <Panel
+        title="Subgalleries"
+        description="Show each person's gallery as a folder on this day's gallery page. Visitors use the day's gallery link, password and end date. Each person's own watermark and download lock still apply."
+        actions={<StatusChip tone={shoot.subgalleries ? "ok" : "neutral"}>{shoot.subgalleries ? "On" : "Off"}</StatusChip>}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+          <Switch label="Show people's galleries on this gallery" checked={shoot.subgalleries} onChange={(v) => void setSubgalleries(v)} />
+          <b aria-hidden="true">Show people's galleries on this gallery</b>
+        </div>
+        <p className="hint" style={{ margin: "10px 0 0" }}>
+          {shoot.subgalleries
+            ? shoot.children.length
+              ? `${shoot.children.filter((c) => c.showOnMaster).length} of ${shoot.children.length} people included. A folder appears once that person's gallery is published.`
+              : "Nobody is included yet. People you add are included by default."
+            : "Off: no folders show. Turn it on to show the people marked “In subgalleries”."}
+        </p>
+      </Panel>
 
       <GroupDayBilling shoot={shoot} onChange={onChange} />
 
@@ -125,7 +172,7 @@ export function GroupDayPanel({ shoot, onChange }: { shoot: ShootDetail; onChang
   );
 }
 
-/** Shown on a person's own shoot: where they sit in the day, and whether the organisation's page includes them. */
+/** Shown on a person's own shoot: where they sit in the day, and whether the day's gallery shows them as a subgallery. */
 export function GroupDayMember({ shoot, onChange }: { shoot: ShootDetail; onChange: (next: ShootDetail) => void | Promise<void> }) {
   const toast = useToast();
   if (!shoot.parent) return null;
@@ -141,7 +188,10 @@ export function GroupDayMember({ shoot, onChange }: { shoot: ShootDetail; onChan
       <p style={{ margin: "0 0 8px" }}>
         <Link to={`/studio/shoots/${shoot.parent.id}`}>Open {shoot.parent.subject}</Link>
       </p>
-      <Switch label="Show on the organisation's page" checked={shoot.showOnMaster} onChange={(v) => void patch({ showOnMaster: v })} />
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <Switch label="Include in Master Gallery" checked={shoot.showOnMaster} onChange={(v) => void patch({ showOnMaster: v })} />
+        <b aria-hidden="true">Include in Master Gallery</b>
+      </div>
       <Field label="People in this shoot" hint="A family of four is 4. Used when shared costs are split by headcount.">
         {(p) => <TextInput {...p} type="number" min={1} max={99} value={shoot.headcount} onChange={(e) => { const n = Number(e.target.value); if (Number.isInteger(n) && n >= 1 && n <= 99) void patch({ headcount: n }); }} />}
       </Field>
@@ -186,7 +236,7 @@ function PasteDialog({ open, shootId, onClose, onDone }: { open: boolean; shootI
       open={open}
       onClose={close}
       title="Paste a list of people"
-      description="One person per line: a name, then an email if you have one. Copying two columns from a spreadsheet works."
+      description="One person per line: a name, then an email if you have one. Copying two columns from a spreadsheet works. Everyone is included in Subgalleries."
       footer={
         <>
           <Button variant="ghost" onClick={close}>

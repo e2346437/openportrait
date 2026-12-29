@@ -18,7 +18,7 @@ import { composeEmail, emailConfigured, queueEmail } from "../domain/email.js";
 import crypto from "node:crypto";
 import type { Readable } from "node:stream";
 
-const { gallery, gallerySet, photo, favoriteList, favoriteSelection, favoriteItem, galleryView, galleryVisitor, downloadEvent } = tables;
+const { shoot, gallery, gallerySet, photo, favoriteList, favoriteSelection, favoriteItem, galleryView, galleryVisitor, downloadEvent } = tables;
 
 export const CLIENT_COOKIE = "op_client";
 const CLIENT_COOKIE_DAYS = 365;
@@ -51,9 +51,35 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
   const passCookie = (g: Gallery) => `op_gp_${g.id}`;
   const passToken = (g: Gallery) => secrets.sign("gallery-password", `${g.id}:${g.passwordHash ?? ""}`);
 
+  /**
+   * A person's gallery opened from the day's gallery page: `/g/<person's gallery id>?via=<day gallery slug>`. The person's own
+   * link is never sent to the visitor; the id in the page works only together with `via`. It resolves only while the day's
+   * gallery is live and unexpired, the day has Subgalleries on, and the person is included and published. Then the day's
+   * gallery decides password and end date; the person's own password and end date are not used, and their watermark and
+   * download lock still are. Anything else is a plain not-found.
+   */
+  const viaOf = new WeakMap<object, Gallery>();
+  const viaParent = (req: FastifyRequest, _g?: Gallery): Gallery | null => viaOf.get(req) ?? null;
+
+  /** The people on the day this gallery belongs to who may show as folders: day switched on, person included, gallery published. */
+  const subgalleryKids = (parent: Gallery) => {
+    const day = db.select().from(shoot).where(and(eq(shoot.folderPath, parent.shootFolder), eq(shoot.kind, "group_day"), eq(shoot.subgalleries, true))).get();
+    if (!day) return [];
+    const kids = db.select({ subject: shoot.subject, folderPath: shoot.folderPath }).from(shoot).where(and(eq(shoot.parentId, day.id), eq(shoot.showOnMaster, true))).all();
+    const folders = kids.map((k) => k.folderPath).filter((f): f is string => !!f);
+    if (!folders.length) return [];
+    const galleries = db.select().from(gallery).where(and(eq(gallery.status, "live"), inArray(gallery.shootFolder, folders))).all();
+    return kids
+      .map((k) => ({ name: k.subject, g: galleries.find((x) => x.shootFolder === k.folderPath) }))
+      .filter((x): x is { name: string; g: Gallery } => !!x.g && x.g.id !== parent.id)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  };
+
   /** What a visitor still has to do before seeing photos. Staff previewing skip it. */
   const gateFor = (req: FastifyRequest, g: Gallery, who: string | null) => {
     if (req.user) return null;
+    const parent = viaParent(req);
+    if (parent) g = parent;
     const password = g.accessMode === "password" && !!g.passwordHash && req.cookies[passCookie(g)] !== passToken(g);
     const register = g.registration !== "none" && !who ? g.registration : null;
     return password || register ? { password, register } : null;
@@ -82,6 +108,18 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
     if (wait) {
       void reply.code(429).header("retry-after", String(wait)).send({ error: "rate_limited", message: "Too many tries. Wait a minute and check the link." });
       return null;
+    }
+    const via = (req.query as { via?: unknown } | undefined)?.via;
+    if (via !== undefined) {
+      const parent = typeof via === "string" && via.length <= 120 ? db.select().from(gallery).where(eq(gallery.slug, via.toLowerCase())).get() : undefined;
+      const hit = parent && parent.status === "live" && !(parent.expiresAt && parent.expiresAt.getTime() < Date.now()) ? subgalleryKids(parent).find((k) => k.g.id === req.params.slug) : undefined;
+      if (!parent || !hit) {
+        recordMiss(ip);
+        void reply.code(404).send({ error: "not_found", message: "This gallery isn't available. Check the link, or ask your photographer for a new one." });
+        return null;
+      }
+      viaOf.set(req, parent);
+      return hit.g;
     }
     const g = db.select().from(gallery).where(eq(gallery.slug, req.params.slug.toLowerCase())).get();
     if (!g || (g.status !== "live" && !req.user)) {
@@ -112,6 +150,25 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         const mine = items.filter((i) => i.selectionId === s.id);
         return { listId: s.listId, submittedAt: s.submittedAt?.getTime() ?? null, photoIds: mine.map((i) => i.photoId), notes: Object.fromEntries(mine.filter((i) => i.note).map((i) => [i.photoId, i.note])) };
       }),
+    };
+  };
+
+  /** One folder on the day's gallery: a person's name, photo count and cover, with that person's own watermark rules. */
+  const subgalleryTile = ({ name, g }: { name: string; g: Gallery }) => {
+    const { sets, photos } = loadSetsAndPhotos(db, g.id);
+    const shown = new Set(sets.filter((x) => !x.hidden).map((x) => x.id));
+    const ready = photos.filter((p) => p.state === "ready" && !p.hidden && shown.has(p.setId));
+    const policy = proofingFor(settings, g);
+    const wm = watermarkInput(settings, config.configDir);
+    const cover = ready.find((p) => p.id === g.coverPhotoId) ?? ready[0] ?? null;
+    const mark = cover ? proofMarkFor(policy, wm, g, sets.find((x) => x.id === cover.setId) ?? null) : null;
+    return {
+      id: g.id,
+      name,
+      count: ready.length,
+      cover: cover ? { id: cover.id, thumb: previewUrl(secrets, cover, "thumb", mark), preview: previewUrl(secrets, cover, "preview", mark), placeholder: cover.placeholder, width: cover.width, height: cover.height } : null,
+      coverFocalX: g.coverFocalX,
+      coverFocalY: g.coverFocalY,
     };
   };
 
@@ -146,14 +203,17 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
     const lists = db.select().from(favoriteList).where(eq(favoriteList.galleryId, g.id)).all();
     reply.header("Cache-Control", "private, no-store");
     const gate = gateFor(req, g, who);
+    const parentOf = viaParent(req);
     if (gate) {
       // Nothing about the photos is sent until the visitor gets through. A password hides even the cover.
       return {
         studio: { name: settings.get("studio.name") ?? "", email: settings.get("studio.email") ?? "", logo: studioLogo() },
         gate,
-        gallery: { title: g.title, slug: g.slug, preview: false, design: designOf(g), cover: gate.password ? null : coverOf(g.coverPhotoId, visible[0]), coverFocalX: g.coverFocalX, coverFocalY: g.coverFocalY, welcomeMessage: null, date: null },
+        gallery: { title: g.title, slug: parentOf ? g.id : g.slug, preview: false, design: designOf(g), cover: gate.password ? null : coverOf(g.coverPhotoId, visible[0]), coverFocalX: g.coverFocalX, coverFocalY: g.coverFocalY, welcomeMessage: null, date: null },
         sets: [],
         photos: [],
+        subgalleries: [],
+        parent: null,
         lists: [],
         me: { email: null, selections: [] },
       };
@@ -163,7 +223,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
       gallery: {
         title: g.title,
         welcomeMessage: g.welcomeMessage,
-        slug: g.slug,
+        slug: parentOf ? g.id : g.slug,
         preview: g.status !== "live",
         /** Only signed-in staff get this: it switches on the Delete button when you're looking through the gallery with a client. */
         staffId: req.user ? g.id : null,
@@ -189,6 +249,8 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         }))
         .filter((s) => s.count > 0),
       photos: visible.map((p) => photoJson(secrets, p, markFor(p))),
+      subgalleries: parentOf ? [] : subgalleryKids(g).map(subgalleryTile).filter((t) => t.count > 0),
+      parent: parentOf ? { slug: parentOf.slug, title: parentOf.title } : null,
       lists: lists.sort((a, b) => a.sort - b.sort).map((l) => ({ id: l.id, name: l.name, maxCount: l.maxCount })),
       me: me(g, who),
     };

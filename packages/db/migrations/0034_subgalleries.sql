@@ -1,0 +1,2 @@
+ALTER TABLE `shoot` ADD `subgalleries` integer DEFAULT false NOT NULL;--> statement-breakpoint
+UPDATE `shoot` SET `subgalleries` = 1 WHERE `id` IN (SELECT `parent_id` FROM `master_access` WHERE `disabled_at` IS NULL);

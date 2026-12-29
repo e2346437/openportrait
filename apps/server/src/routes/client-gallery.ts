@@ -18,7 +18,7 @@ import { composeEmail, emailConfigured, queueEmail } from "../domain/email.js";
 import crypto from "node:crypto";
 import type { Readable } from "node:stream";
 
-const { gallery, gallerySet, photo, favoriteList, favoriteSelection, favoriteItem, galleryView, galleryVisitor, downloadEvent } = tables;
+const { shoot, gallery, gallerySet, photo, favoriteList, favoriteSelection, favoriteItem, galleryView, galleryVisitor, downloadEvent } = tables;
 
 export const CLIENT_COOKIE = "op_client";
 const CLIENT_COOKIE_DAYS = 365;
@@ -51,9 +51,40 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
   const passCookie = (g: Gallery) => `op_gp_${g.id}`;
   const passToken = (g: Gallery) => secrets.sign("gallery-password", `${g.id}:${g.passwordHash ?? ""}`);
 
+  /**
+   * A person's gallery opened from the day's gallery page (`?via=<day gallery slug>`). It counts only when the day has
+   * Subgalleries switched on, this person is included, both galleries are live and the day's gallery has not expired.
+   * Then the day's gallery decides password and end date; the person's own watermark and download lock still apply.
+   * Anything else returns null and the person's gallery is treated on its own terms.
+   */
+  const viaParent = (req: FastifyRequest, g: Gallery): Gallery | null => {
+    const slug = (req.query as { via?: unknown } | undefined)?.via;
+    if (typeof slug !== "string" || !slug || slug.length > 120 || g.status !== "live") return null;
+    const parent = db.select().from(gallery).where(eq(gallery.slug, slug.toLowerCase())).get();
+    if (!parent || parent.id === g.id || parent.status !== "live") return null;
+    if (parent.expiresAt && parent.expiresAt.getTime() < Date.now()) return null;
+    return subgalleryKids(parent).some((k) => k.g.id === g.id) ? parent : null;
+  };
+
+  /** The people on the day this gallery belongs to who may show as folders: day switched on, person included, gallery published. */
+  const subgalleryKids = (parent: Gallery) => {
+    const day = db.select().from(shoot).where(and(eq(shoot.folderPath, parent.shootFolder), eq(shoot.kind, "group_day"), eq(shoot.subgalleries, true))).get();
+    if (!day) return [];
+    const kids = db.select({ subject: shoot.subject, folderPath: shoot.folderPath }).from(shoot).where(and(eq(shoot.parentId, day.id), eq(shoot.showOnMaster, true))).all();
+    const folders = kids.map((k) => k.folderPath).filter((f): f is string => !!f);
+    if (!folders.length) return [];
+    const galleries = db.select().from(gallery).where(and(eq(gallery.status, "live"), inArray(gallery.shootFolder, folders))).all();
+    return kids
+      .map((k) => ({ name: k.subject, g: galleries.find((x) => x.shootFolder === k.folderPath) }))
+      .filter((x): x is { name: string; g: Gallery } => !!x.g && x.g.id !== parent.id)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+  };
+
   /** What a visitor still has to do before seeing photos. Staff previewing skip it. */
   const gateFor = (req: FastifyRequest, g: Gallery, who: string | null) => {
     if (req.user) return null;
+    const parent = viaParent(req, g);
+    if (parent) g = parent;
     const password = g.accessMode === "password" && !!g.passwordHash && req.cookies[passCookie(g)] !== passToken(g);
     const register = g.registration !== "none" && !who ? g.registration : null;
     return password || register ? { password, register } : null;
@@ -89,7 +120,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
       void reply.code(404).send({ error: "not_found", message: "This gallery isn't available. Check the link, or ask your photographer for a new one." });
       return null;
     }
-    if (g.expiresAt && g.expiresAt.getTime() < Date.now() && !req.user) {
+    if (g.expiresAt && g.expiresAt.getTime() < Date.now() && !req.user && !viaParent(req, g)) {
       void reply.code(410).send({ error: "expired", message: "This gallery has expired. Ask your photographer if you need it back." });
       return null;
     }
@@ -112,6 +143,25 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         const mine = items.filter((i) => i.selectionId === s.id);
         return { listId: s.listId, submittedAt: s.submittedAt?.getTime() ?? null, photoIds: mine.map((i) => i.photoId), notes: Object.fromEntries(mine.filter((i) => i.note).map((i) => [i.photoId, i.note])) };
       }),
+    };
+  };
+
+  /** One folder on the day's gallery: a person's name, photo count and cover, with that person's own watermark rules. */
+  const subgalleryTile = ({ name, g }: { name: string; g: Gallery }) => {
+    const { sets, photos } = loadSetsAndPhotos(db, g.id);
+    const shown = new Set(sets.filter((x) => !x.hidden).map((x) => x.id));
+    const ready = photos.filter((p) => p.state === "ready" && !p.hidden && shown.has(p.setId));
+    const policy = proofingFor(settings, g);
+    const wm = watermarkInput(settings, config.configDir);
+    const cover = ready.find((p) => p.id === g.coverPhotoId) ?? ready[0] ?? null;
+    const mark = cover ? proofMarkFor(policy, wm, g, sets.find((x) => x.id === cover.setId) ?? null) : null;
+    return {
+      slug: g.slug,
+      name,
+      count: ready.length,
+      cover: cover ? { id: cover.id, thumb: previewUrl(secrets, cover, "thumb", mark), preview: previewUrl(secrets, cover, "preview", mark), placeholder: cover.placeholder, width: cover.width, height: cover.height } : null,
+      coverFocalX: g.coverFocalX,
+      coverFocalY: g.coverFocalY,
     };
   };
 
@@ -146,6 +196,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
     const lists = db.select().from(favoriteList).where(eq(favoriteList.galleryId, g.id)).all();
     reply.header("Cache-Control", "private, no-store");
     const gate = gateFor(req, g, who);
+    const viaOf = viaParent(req, g);
     if (gate) {
       // Nothing about the photos is sent until the visitor gets through. A password hides even the cover.
       return {
@@ -154,6 +205,8 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         gallery: { title: g.title, slug: g.slug, preview: false, design: designOf(g), cover: gate.password ? null : coverOf(g.coverPhotoId, visible[0]), coverFocalX: g.coverFocalX, coverFocalY: g.coverFocalY, welcomeMessage: null, date: null },
         sets: [],
         photos: [],
+        subgalleries: [],
+        parent: null,
         lists: [],
         me: { email: null, selections: [] },
       };
@@ -189,6 +242,8 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         }))
         .filter((s) => s.count > 0),
       photos: visible.map((p) => photoJson(secrets, p, markFor(p))),
+      subgalleries: viaOf ? [] : subgalleryKids(g).map(subgalleryTile).filter((t) => t.count > 0),
+      parent: viaOf ? { slug: viaOf.slug, title: viaOf.title } : null,
       lists: lists.sort((a, b) => a.sort - b.sort).map((l) => ({ id: l.id, name: l.name, maxCount: l.maxCount })),
       me: me(g, who),
     };

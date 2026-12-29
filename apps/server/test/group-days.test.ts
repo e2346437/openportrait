@@ -415,94 +415,141 @@ describe("group day billing", () => {
   });
 });
 
-describe("the organisation's page", () => {
-  async function api(method: "GET" | "POST", url: string, payload?: unknown, withCookie = false) {
-    const res = await app.inject({ method, url, headers: withCookie ? { cookie } : {}, payload: payload as object | undefined });
+describe("subgalleries on the day's gallery", () => {
+  async function api(method: "GET" | "POST", url: string, payload?: unknown, cookies = "") {
+    const res = await app.inject({ method, url, headers: cookies ? { cookie: cookies } : {}, payload: payload as object | undefined });
     return { status: res.statusCode, body: res.body ? res.json() : null, res };
   }
-  async function publishedPerson(day: string, name: string, opts: { live?: boolean } = {}) {
+  /** The day's own published gallery, found by the day's folder. */
+  async function dayGallery(day: string, opts: { password?: string; expired?: boolean } = {}) {
     const { tables } = await import("@openportrait/db");
-    const child = (await call("POST", `/shoots/${day}/people`, { name, email: `${name.replace(/\W/g, "").toLowerCase()}@x.example` })).body.child as { id: string; folderPath: string };
+    const { hashPassword } = await import("../src/auth.js");
+    const folder = (await call("GET", `/shoots/${day}`)).body.folderPath as string;
+    app.ctx.db
+      .insert(tables.gallery)
+      .values({
+        id: "day-gal",
+        slug: "day-gal",
+        title: "Acme Corp",
+        shootFolder: folder,
+        folderPath: `${folder}/Gallery`,
+        status: "live",
+        accessMode: opts.password ? "password" : "link",
+        passwordHash: opts.password ? await hashPassword(opts.password) : null,
+        expiresAt: opts.expired ? new Date(Date.now() - 1000) : null,
+        downloadLock: "until_paid",
+      })
+      .run();
+    return "day-gal";
+  }
+  async function publishedPerson(day: string, name: string, opts: { live?: boolean; password?: string; expired?: boolean; include?: boolean } = {}) {
+    const { tables } = await import("@openportrait/db");
+    const { hashPassword } = await import("../src/auth.js");
+    const child = (await call("POST", `/shoots/${day}/people`, { name, email: `${name.replace(/\W/g, "").toLowerCase()}@x.example`, ...(opts.include === undefined ? {} : { include: opts.include }) })).body.child as { id: string; folderPath: string; showOnMaster: boolean };
     const db = app.ctx.db;
     const slug = `g-${child.id.slice(0, 6)}`;
-    db.insert(tables.gallery).values({ id: `gal-${child.id}`, slug, title: name, shootFolder: child.folderPath, folderPath: `${child.folderPath}/Gallery`, status: opts.live === false ? "draft" : "live", accessMode: "link", downloadLock: "until_paid" }).run();
+    db.insert(tables.gallery)
+      .values({
+        id: `gal-${child.id}`,
+        slug,
+        title: name,
+        shootFolder: child.folderPath,
+        folderPath: `${child.folderPath}/Gallery`,
+        status: opts.live === false ? "draft" : "live",
+        accessMode: opts.password ? "password" : "link",
+        passwordHash: opts.password ? await hashPassword(opts.password) : null,
+        expiresAt: opts.expired ? new Date(Date.now() - 1000) : null,
+        downloadLock: "until_paid",
+      })
+      .run();
     db.insert(tables.gallerySet).values({ id: `set-${child.id}`, galleryId: `gal-${child.id}`, name: "Gallery", folderName: "" }).run();
     db.insert(tables.photo).values({ id: `ph-${child.id}`, galleryId: `gal-${child.id}`, setId: `set-${child.id}`, relPath: `${child.folderPath}/Gallery/a.jpg`, filename: "a.jpg", contentHash: "h", sizeBytes: 1, mtimeMs: 1, width: 100, height: 100, state: "ready" }).run();
     return { child, slug };
   }
-  const tokenOf = (link: string) => link.slice(link.indexOf("/d/") + 3);
+  const turnOn = (day: string, on = true) => call("PATCH", `/shoots/${day}`, { subgalleries: on });
 
-  it("lists only published people who are on the page, with watermarked previews while locked", async () => {
+  it("is off until switched on, then lists only published, included people with watermarked previews", async () => {
     const day = await makeDay();
+    const gal = await dayGallery(day);
     const a = await publishedPerson(day, "Jane Smith");
     await publishedPerson(day, "Draft Person", { live: false });
-    const hidden = await publishedPerson(day, "Private Person");
-    await call("PATCH", `/shoots/${hidden.child.id}`, { showOnMaster: false });
-    const put = await call("PUT", `/shoots/${day}/master`, { enabled: true });
-    expect(put.body.enabled).toBe(true);
-    const token = tokenOf(put.body.link);
-    const page = await api("GET", `/api/day/${token}`);
-    expect(page.status).toBe(200);
-    expect(page.body.people.map((p: { name: string }) => p.name)).toEqual(["Jane Smith"]);
-    expect(page.body.people[0].cover.thumb).toContain("-pf-");
-    expect(page.res.headers["cache-control"]).toContain("no-store");
-    const one = await api("GET", `/api/day/${token}/people/${a.child.id}`);
-    expect(one.body.photos).toHaveLength(1);
-    // The people's own gallery links are never in the page.
-    expect(JSON.stringify(page.body) + JSON.stringify(one.body)).not.toContain(a.slug);
-    expect((await api("GET", `/api/day/${token}/people/${hidden.child.id}`)).status).toBe(404);
+    await publishedPerson(day, "Private Person", { include: false });
+    expect((await api("GET", `/api/g/${gal}`)).body.subgalleries).toEqual([]);
+    expect((await turnOn(day)).body.subgalleries).toBe(true);
+    const page = await api("GET", `/api/g/${gal}`);
+    expect(page.body.subgalleries.map((t: { name: string }) => t.name)).toEqual(["Jane Smith"]);
+    expect(page.body.subgalleries[0]).toMatchObject({ slug: a.slug, count: 1 });
+    expect(page.body.subgalleries[0].cover.thumb).toContain("-pf-");
+    await turnOn(day, false);
+    expect((await api("GET", `/api/g/${gal}`)).body.subgalleries).toEqual([]);
   });
 
-  it("refuses a bad, switched-off, retired or expired link the same way", async () => {
+  it("adds people included by default and can leave one out", async () => {
     const day = await makeDay();
-    await publishedPerson(day, "Jane Smith");
-    const first = (await call("PUT", `/shoots/${day}/master`, { enabled: true })).body;
-    const t1 = tokenOf(first.link);
-    expect((await api("GET", `/api/day/${t1}x`)).status).toBe(404);
-    expect((await api("GET", `/api/day/nonsense`)).status).toBe(404);
-    const rotated = (await call("PUT", `/shoots/${day}/master`, { rotate: true })).body;
-    expect((await api("GET", `/api/day/${t1}`)).status).toBe(404);
-    const t2 = tokenOf(rotated.link);
-    expect((await api("GET", `/api/day/${t2}`)).status).toBe(200);
-    await call("PUT", `/shoots/${day}/master`, { enabled: false });
-    expect((await api("GET", `/api/day/${t2}`)).status).toBe(404);
-    await call("PUT", `/shoots/${day}/master`, { enabled: true });
-    expect((await api("GET", `/api/day/${t2}`)).status).toBe(200);
-    app.ctx.db.update((await import("@openportrait/db")).tables.masterAccess).set({ expiresAt: new Date(Date.now() - 1000) }).run();
-    expect((await api("GET", `/api/day/${t2}`)).status).toBe(404);
+    const yes = (await call("POST", `/shoots/${day}/people`, { name: "In Person" })).body.child;
+    const no = (await call("POST", `/shoots/${day}/people`, { name: "Out Person", include: false })).body.child;
+    expect(yes.showOnMaster).toBe(true);
+    expect(no.showOnMaster).toBe(false);
   });
 
-  it("holds everything back until the password is entered, and a new password ends earlier sign-ins", async () => {
-    const day = await makeDay();
-    const a = await publishedPerson(day, "Jane Smith");
-    const put = (await call("PUT", `/shoots/${day}/master`, { enabled: true, password: "open sesame" })).body;
-    expect(put.hasPassword).toBe(true);
-    const token = tokenOf(put.link);
-    const gated = await api("GET", `/api/day/${token}`);
-    expect(gated.body.locked).toBe(true);
-    expect(gated.body.people).toEqual([]);
-    expect((await api("GET", `/api/day/${token}/people/${a.child.id}`)).status).toBe(401);
-    expect((await api("POST", `/api/day/${token}/unlock`, { password: "nope" })).status).toBe(401);
-    const ok = await api("POST", `/api/day/${token}/unlock`, { password: "open sesame" });
-    expect(ok.status).toBe(200);
-    const c = ok.res.cookies[0]!;
-    const res = await app.inject({ method: "GET", url: `/api/day/${token}`, headers: { cookie: `${c.name}=${c.value}` } });
-    expect(res.json().locked).toBe(false);
-    expect(res.json().people).toHaveLength(1);
-  });
-
-  it("only works on a group day, and short passwords are refused", async () => {
+  it("only a group day can switch subgalleries on", async () => {
     const types = (await call("GET", "/shoot-types")).body.types as Array<{ id: string }>;
     const c = (await call("POST", "/contacts", { firstName: "A", lastName: "B" })).body;
     const s = (await call("POST", "/shoots", { primaryContactId: c.id, shootTypeId: types[0]!.id })).body.shoot;
-    expect((await call("PUT", `/shoots/${s.id}/master`, { enabled: true })).status).toBe(400);
+    expect((await turnOn(s.id)).status).toBe(400);
+  });
+
+  it("opens a person's gallery under the day's password, and ignores the person's own password and end date", async () => {
     const day = await makeDay();
-    expect((await call("PUT", `/shoots/${day}/master`, { enabled: true, password: "abc" })).status).toBe(400);
+    const gal = await dayGallery(day, { password: "day password" });
+    const a = await publishedPerson(day, "Jane Smith", { password: "own password", expired: true });
+    await turnOn(day);
+    // Straight to the person's link: their own end date and password still rule.
+    expect((await api("GET", `/api/g/${a.slug}`)).status).toBe(410);
+    // Through the day's gallery without its password: nothing opens.
+    const closed = await api("GET", `/api/g/${a.slug}?via=${gal}`);
+    expect(closed.body.gate).toMatchObject({ password: true });
+    expect(closed.body.photos).toEqual([]);
+    const ok = await api("POST", `/api/g/${gal}/unlock`, { password: "day password" });
+    const c = ok.res.cookies[0]!;
+    const cookies = `${c.name}=${c.value}`;
+    const via = await api("GET", `/api/g/${a.slug}?via=${gal}`, undefined, cookies);
+    expect(via.status).toBe(200);
+    expect(via.body.gate).toBeUndefined();
+    expect(via.body.photos).toHaveLength(1);
+    expect(via.body.parent).toEqual({ slug: gal, title: "Acme Corp" });
+    // The person's own download lock and watermark still apply.
+    expect(via.body.photos[0].thumb).toContain("-pf-");
+  });
+
+  it("does not open a person through the day's gallery when subgalleries is off, they are left out, or the day's gallery has expired", async () => {
+    const day = await makeDay();
+    const gal = await dayGallery(day);
+    const a = await publishedPerson(day, "Jane Smith", { password: "own password" });
+    const b = await publishedPerson(day, "Left Out", { password: "own password", include: false });
+    const off = await api("GET", `/api/g/${a.slug}?via=${gal}`);
+    expect(off.body.gate).toMatchObject({ password: true });
+    await turnOn(day);
+    expect((await api("GET", `/api/g/${a.slug}?via=${gal}`)).body.gate).toBeUndefined();
+    expect((await api("GET", `/api/g/${b.slug}?via=${gal}`)).body.gate).toMatchObject({ password: true });
+    expect((await api("GET", `/api/g/${a.slug}?via=nonsense`)).body.gate).toMatchObject({ password: true });
+    const { tables } = await import("@openportrait/db");
+    app.ctx.db.update(tables.gallery).set({ expiresAt: new Date(Date.now() - 1000) }).where((await import("drizzle-orm")).eq(tables.gallery.id, gal)).run();
+    expect((await api("GET", `/api/g/${gal}`)).status).toBe(410);
+    expect((await api("GET", `/api/g/${a.slug}?via=${gal}`)).body.gate).toMatchObject({ password: true });
+  });
+
+  it("old organisation page links stop working and say the page has moved", async () => {
+    for (const t of ["abc.def", "nonsense"]) {
+      const r = await api("GET", `/api/day/${t}`);
+      expect(r.status).toBe(410);
+      expect(r.body.error).toBe("moved");
+    }
   });
 
   it("is only managed by signed-in staff", async () => {
     const day = await makeDay();
-    expect((await api("GET", `/api/studio/shoots/${day}/master`)).status).toBe(401);
+    expect((await api("PATCH", `/api/studio/shoots/${day}`, { subgalleries: true })).status).toBe(401);
   });
 });
 

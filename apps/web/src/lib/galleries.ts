@@ -204,8 +204,21 @@ export interface ClientGallery {
   };
   sets: Array<{ id: string; name: string; count: number; cover: ClientCover | null; coverFocalX: number; coverFocalY: number; download: { allowed: true } | { allowed: false; reason: "off" | "locked" } }>;
   photos: PhotoBase[];
+  /** A group day's gallery lists its included people's published galleries as folders. */
+  subgalleries: Subgallery[];
+  /** Set when this page was opened from a day's gallery, so the visitor can go back. */
+  parent: { slug: string; title: string } | null;
   lists: FavoriteListInfo[];
   me: ClientMe;
+}
+
+export interface Subgallery {
+  slug: string;
+  name: string;
+  count: number;
+  cover: ClientCover | null;
+  coverFocalX: number;
+  coverFocalY: number;
 }
 
 export interface ClientMe {

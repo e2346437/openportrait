@@ -274,7 +274,7 @@ function cleanNotes(notes: string | null | undefined): string | null {
   return t || null;
 }
 
-export function updateShoot(ctx: ServiceContext, id: string, input: { subject?: string; shootTypeId?: string; status?: ShootStatus; notes?: string | null; primaryContactId?: string; billTo?: "self" | "parent"; showOnMaster?: boolean; headcount?: number }) {
+export function updateShoot(ctx: ServiceContext, id: string, input: { subject?: string; shootTypeId?: string; status?: ShootStatus; notes?: string | null; primaryContactId?: string; billTo?: "self" | "parent"; showOnMaster?: boolean; subgalleries?: boolean; headcount?: number }) {
   const current = shootRow(ctx, id);
   const patch: Partial<typeof shoot.$inferInsert> = {};
   if (input.subject !== undefined) {
@@ -291,6 +291,10 @@ export function updateShoot(ctx: ServiceContext, id: string, input: { subject?: 
     patch.billTo = input.billTo;
   }
   if (input.showOnMaster !== undefined) patch.showOnMaster = input.showOnMaster;
+  if (input.subgalleries !== undefined) {
+    if (current.kind !== "group_day") throw new DomainError("invalid", "Only a group day can show subgalleries.");
+    patch.subgalleries = input.subgalleries;
+  }
   if (input.headcount !== undefined) {
     if (!Number.isInteger(input.headcount) || input.headcount < 1 || input.headcount > 99) throw new DomainError("invalid", "Enter how many people this covers, from 1 to 99.");
     patch.headcount = input.headcount;
@@ -594,7 +598,7 @@ function splitName(full: string): { firstName: string; lastName: string } {
  * Adds a person or family to a group day. An email that matches an existing contact reuses that contact;
  * otherwise a new one is made. The child gets its own folder inside the day's folder.
  */
-export function addChild(ctx: ServiceContext, parentId: string, input: { name: string; email?: string | null; contactId?: string; billTo?: "self" | "parent" }) {
+export function addChild(ctx: ServiceContext, parentId: string, input: { name: string; email?: string | null; contactId?: string; billTo?: "self" | "parent"; include?: boolean }) {
   const parent = shootRow(ctx, parentId);
   if (parent.kind !== "group_day") throw new DomainError("invalid", "Make this shoot a group day first.");
   healChildFolders(ctx, parentId);
@@ -616,7 +620,7 @@ export function addChild(ctx: ServiceContext, parentId: string, input: { name: s
 
   const billTo = input.billTo ?? parent.billTo;
   const id = newId();
-  ctx.db.insert(shoot).values({ id, subject: name, kind: "single", parentId, billTo, shootTypeId: parent.shootTypeId, primaryContactId: person.id }).run();
+  ctx.db.insert(shoot).values({ id, subject: name, kind: "single", parentId, billTo, showOnMaster: input.include ?? true, shootTypeId: parent.shootTypeId, primaryContactId: person.id }).run();
   logActivity(ctx, { contactId: person.id, shootId: id, kind: "shoot.created", summary: `Added to ${parent.subject}` });
   const folderError = ensureChildFolder(ctx, id);
   return { child: listChildren(ctx, parentId).find((c) => c.id === id)!, matched, duplicate: false, folderError };

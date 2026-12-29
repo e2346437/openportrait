@@ -16,10 +16,14 @@ class ClientError extends Error {
   }
 }
 
+/** Set while a person's gallery is open from a day's gallery: every call then says so, so the day's password and end date apply. */
+let via = "";
+const withVia = (path: string) => (via ? `${path}${path.includes("?") ? "&" : "?"}via=${encodeURIComponent(via)}` : path);
+
 async function call<T>(path: string, method = "GET", body?: unknown): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`/api/g/${path}`, { method, credentials: "same-origin", headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(`/api/g/${withVia(path)}`, { method, credentials: "same-origin", headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
     throw new ClientError(0, "You seem to be offline. Check your connection and try again.");
   }
@@ -34,6 +38,7 @@ type Pending = { kind: "favorite"; photoId: string } | { kind: "download"; photo
 export function ClientGalleryPage() {
   const { slug = "" } = useParams();
   const [params, setParams] = useSearchParams();
+  via = params.get("via") ?? "";
   const [data, setData] = useState<ClientGallery | null>(null);
   const [error, setError] = useState<ClientError | null>(null);
   const [me, setMe] = useState<ClientMe>({ email: null, selections: [] });
@@ -110,7 +115,7 @@ export function ClientGalleryPage() {
       }
     }
     const a = document.createElement("a");
-    a.href = `/api/g/${encodeURIComponent(slug)}/photos/${photoId}/download`;
+    a.href = `/api/g/${withVia(`${encodeURIComponent(slug)}/photos/${photoId}/download`)}`;
     a.download = "";
     document.body.appendChild(a);
     a.click();
@@ -166,6 +171,7 @@ export function ClientGalleryPage() {
   };
 
   if (error) return <ClientMessage error={error} />;
+  if (data?.gate && via) return <BackToDay day={via} />;
   if (data?.gate) return <GateScreen slug={slug} data={data} onThrough={() => setReloads((n) => n + 1)} />;
   if (!data || !design) {
     return (
@@ -228,6 +234,11 @@ export function ClientGalleryPage() {
         {design.layout === "framed" && cover ? <div className="frame-img" style={coverStyle} role="img" aria-label="Cover photo" /> : null}
         <div className="cover-in">
           <div>
+            {data.parent ? (
+              <a className="hero-back" href={`/g/${encodeURIComponent(data.parent.slug)}`}>
+                <Icon name="arrowLeft" /> {data.parent.title}
+              </a>
+            ) : null}
             {currentSet && sets.length > 1 ? (
               <button type="button" className="hero-back" onClick={() => goSet(homeParam)}>
                 <Icon name="arrowLeft" /> {showCards ? "All folders" : "All photos"}
@@ -310,6 +321,21 @@ export function ClientGalleryPage() {
           </p>
         ) : null}
 
+        {!currentSet && data.subgalleries.length ? (
+          <section className="subgals" aria-labelledby="subgals-h">
+            <h2 id="subgals-h">Subgalleries</h2>
+            <div className="setcards">
+              {data.subgalleries.map((t) => (
+                <a key={t.slug} className="setcard" href={`/g/${encodeURIComponent(t.slug)}?via=${encodeURIComponent(slug)}`}>
+                  <div className="sc-img" style={t.cover ? { backgroundImage: `url(${t.cover.preview}), url(${t.cover.placeholder ?? ""})`, backgroundPosition: focalPos(t.coverFocalX, t.coverFocalY) } : undefined} />
+                  <b>{t.name}</b>
+                  <span>{plural(t.count, "photo")}</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         {showCards && !currentSet && !allPhotos ? (
           <section className="landing" aria-labelledby="choose-set">
             <h2 id="choose-set">Choose a folder</h2>
@@ -329,7 +355,7 @@ export function ClientGalleryPage() {
           </section>
         ) : (
           <>
-            {data.photos.length === 0 ? (
+            {data.photos.length === 0 && data.subgalleries.length ? null : data.photos.length === 0 ? (
               <div className="placeholder">
                 <Icon name="image" />
                 <h2>Your photos are on the way</h2>
@@ -441,6 +467,18 @@ export function ClientGalleryPage() {
 }
 
 /** Shown before any photo: a password, registration (email, or email and name), or both. */
+/** A person's folder was opened without the day's gallery being unlocked: send the visitor to the day's gallery, which asks. */
+function BackToDay({ day }: { day: string }) {
+  useEffect(() => {
+    window.location.replace(`/g/${encodeURIComponent(day)}`);
+  }, [day]);
+  return (
+    <div className="client t-light boot" aria-busy="true" aria-label="Opening the gallery">
+      <Spinner />
+    </div>
+  );
+}
+
 function GateScreen({ slug, data, onThrough }: { slug: string; data: ClientGallery; onThrough: () => void }) {
   const gate = data.gate!;
   const [password, setPassword] = useState("");
@@ -559,7 +597,7 @@ function ZipDialog({ slug, locked, lockMode, onClose }: { slug: string; locked: 
       })
       .catch((e: Error) => setError(e.message));
   }, [slug]);
-  const href = (o: ZipOption, part: number) => `/api/g/${encodeURIComponent(slug)}/zip?scope=${o.scope}${o.setId ? `&set=${o.setId}` : ""}${o.listId ? `&list=${o.listId}` : ""}&part=${part}`;
+  const href = (o: ZipOption, part: number) => `/api/g/${withVia(`${encodeURIComponent(slug)}/zip?scope=${o.scope}${o.setId ? `&set=${o.setId}` : ""}${o.listId ? `&list=${o.listId}` : ""}&part=${part}`)}`;
   return (
     <Dialog open onClose={onClose} title="Download photos" description="Each download is a zip file. Large galleries come in several parts so every part opens on any device.">
       {error ? <p className="dr-err">{error}</p> : null}

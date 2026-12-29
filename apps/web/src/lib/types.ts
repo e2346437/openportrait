@@ -165,6 +165,8 @@ export interface ShootDetail {
   parentId: string | null;
   billTo: "self" | "parent";
   showOnMaster: boolean;
+  /** On a group day: show included people's galleries as folders on the day's gallery page. */
+  subgalleries: boolean;
   headcount: number;
   parent: { id: string; subject: string } | null;
   organisation: { id: string; name: string; kind: "family" | "company" } | null;

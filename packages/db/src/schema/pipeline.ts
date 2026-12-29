@@ -75,8 +75,10 @@ export const shoot = sqliteTable(
     kind: text({ enum: ["single", "group_day"] }).notNull().default("single"),
     /** `parent`: the parent's invoice covers this child (corporate block). `self`: the child is billed on their own. */
     billTo: text({ enum: ["self", "parent"] }).notNull().default("self"),
-    /** False keeps a child off the parent's master page. */
+    /** False keeps a child's gallery off the day's gallery page (the "Subgalleries" list). */
     showOnMaster: integer({ mode: "boolean" }).notNull().default(true),
+    /** On a group day: show each included person's published gallery as a folder on the day's own gallery page. */
+    subgalleries: integer({ mode: "boolean" }).notNull().default(false),
     /** How many people this shoot covers (a family of four is 4). Used when shared costs are split per person. */
     headcount: integer().notNull().default(1),
     notes: text(),

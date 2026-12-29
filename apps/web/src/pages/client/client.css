@@ -260,3 +260,9 @@ section.next { border-top: 1px solid var(--g-line); padding: var(--s7) max(16px,
 .hero-back { display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px; padding: 6px 0; background: none; border: 0; color: inherit; font: 600 14px/1 var(--sans); letter-spacing: 0.02em; opacity: 0.92; cursor: pointer; }
 .hero-back:hover { opacity: 1; text-decoration: underline; text-underline-offset: 3px; }
 .hero-back svg { width: 16px; height: 16px; }
+
+/* Subgalleries: a day's gallery lists each included person's folder above its own photos. */
+.subgals { max-width: 1400px; margin: 0 auto; padding: var(--s6) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left)); }
+.subgals h2 { font: 500 15px / 1.2 var(--sans); letter-spacing: 0.22em; text-transform: uppercase; color: var(--g-ink-2); margin: 0; }
+.subgals .setcards { padding-left: 0; padding-right: 0; padding-top: var(--s4); text-decoration: none; }
+.subgals a.setcard { text-decoration: none; }

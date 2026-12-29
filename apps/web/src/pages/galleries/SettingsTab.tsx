@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button, Callout, CopyValue, Dialog, Field, Panel, TextArea, TextInput, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
 import { LOCK_LABELS, formatDate, plural, type DownloadLock, type DownloadSize, type GalleryDetail } from "../../lib/galleries.js";
@@ -42,6 +42,7 @@ function LimitField({ label, hint, unit, value, onSave, error }: { label: string
 
 /** Follow the studio's protection, or choose something different for this gallery. Saves on each change. */
 function ProofingSection({ g, patch, photoId }: { g: GalleryDetail["gallery"]; patch: Patch; photoId?: string }) {
+  const gid = useId();
   const own = Object.keys(g.proofing ?? {}).length > 0;
   const eff = g.proofingEffective as ProofPolicy;
   return (
@@ -49,11 +50,11 @@ function ProofingSection({ g, patch, photoId }: { g: GalleryDetail["gallery"]; p
       <fieldset className="opts">
         <legend className="sr-only">Protection source</legend>
         <label className="opt">
-          <input type="radio" name="proof-src" checked={!own} onChange={() => patch("", { proofing: null })} />
+          <input type="radio" name={`${gid}-proof-src`} checked={!own} onChange={() => patch("", { proofing: null })} />
           <span className="t"><b>Follow the studio default</b><span>Currently {proofSummary(eff)}. Change it in Settings, Galleries.</span></span>
         </label>
         <label className="opt">
-          <input type="radio" name="proof-src" checked={own} onChange={() => patch("", { proofing: { mode: eff.mode, apply: eff.apply } })} />
+          <input type="radio" name={`${gid}-proof-src`} checked={own} onChange={() => patch("", { proofing: { mode: eff.mode, apply: eff.apply } })} />
           <span className="t"><b>Custom for this gallery</b><span>Choose a strength and when to apply it.</span></span>
         </label>
       </fieldset>
@@ -64,6 +65,7 @@ function ProofingSection({ g, patch, photoId }: { g: GalleryDetail["gallery"]; p
 
 function AccessPanel({ g, patch }: { g: GalleryDetail["gallery"]; patch: Patch }) {
   const toast = useToast();
+  const gid = useId();
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState(g.welcomeMessage ?? "");
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +87,7 @@ function AccessPanel({ g, patch }: { g: GalleryDetail["gallery"]; patch: Patch }
         <legend className="label">Registration</legend>
         {REGISTRATION.map((r) => (
           <label key={r.id} className="opt">
-            <input type="radio" name="registration" checked={g.registration === r.id} onChange={() => patch("", { registration: r.id })} />
+            <input type="radio" name={`${gid}-registration`} checked={g.registration === r.id} onChange={() => patch("", { registration: r.id })} />
             <span className="t">
               <b>{r.title}</b>
               <span>{r.body}</span>
@@ -119,6 +121,7 @@ export function SettingsTab({ data, patch, onDeleted }: { data: GalleryDetail; p
   const g = data.gallery;
   const firstPhotoId = data.photos.find((p) => p.state === "ready" && !p.hidden)?.id;
   const toast = useToast();
+  const gid = useId();
   const [title, setTitle] = useState(g.title);
   const [slug, setSlug] = useState(g.slug);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -173,7 +176,7 @@ export function SettingsTab({ data, patch, onDeleted }: { data: GalleryDetail; p
           <legend className="label">Size</legend>
           {SIZES.map((s) => (
             <label key={s.id} className="opt">
-              <input type="radio" name="size" checked={g.downloadSize === s.id} onChange={() => patch("", { downloadSize: s.id })} />
+              <input type="radio" name={`${gid}-size`} checked={g.downloadSize === s.id} onChange={() => patch("", { downloadSize: s.id })} />
               <span className="t">
                 <b>{s.title}</b>
                 <span>{s.body}</span>
@@ -185,7 +188,7 @@ export function SettingsTab({ data, patch, onDeleted }: { data: GalleryDetail; p
           <legend className="label">When</legend>
           {(Object.keys(LOCK_LABELS) as DownloadLock[]).map((k) => (
             <label key={k} className="opt">
-              <input type="radio" name="lock" checked={g.downloadLock === k} onChange={() => patch("", { downloadLock: k })} />
+              <input type="radio" name={`${gid}-lock`} checked={g.downloadLock === k} onChange={() => patch("", { downloadLock: k })} />
               <span className="t">
                 <b>{LOCK_LABELS[k].title}</b>
                 <span>{LOCK_LABELS[k].body}</span>

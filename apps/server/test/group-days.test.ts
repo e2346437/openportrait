@@ -505,3 +505,54 @@ describe("the organisation's page", () => {
     expect((await api("GET", `/api/studio/shoots/${day}/master`)).status).toBe(401);
   });
 });
+
+describe("group day with its own gallery", () => {
+  /** A finished export: old enough that the scanner doesn't wait for it to settle. */
+  const photo = (...parts: string[]) => {
+    const file = path.join(galleries, ...parts);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, parts.join("/"));
+    fs.utimesSync(file, new Date(nov14), new Date(nov14));
+  };
+  const scan = () => app.ctx.galleries.scan();
+  const list = async () => (await call("GET", "/galleries")).body.galleries as Array<{ id: string; shootId: string | null; shootFolder: string; photoCount: number }>;
+  const of = async (shootId: string) => (await list()).filter((g) => g.shootId === shootId);
+
+  async function setup() {
+    const day = await makeDay();
+    const dayFolder = (await call("GET", `/shoots/${day}`)).body.folderPath as string;
+    const a = (await call("POST", `/shoots/${day}/people`, { name: "Jane Smith" })).body.child;
+    const b = (await call("POST", `/shoots/${day}/people`, { name: "Marcus Webb" })).body.child;
+    photo(a.folderPath, "Gallery", "jane.jpg");
+    photo(b.folderPath, "Gallery", "marcus.jpg");
+    return { day, dayFolder, a, b };
+  }
+
+  for (const [layout, parts] of [["in the day's Gallery folder", ["Gallery"]], ["loose in the day's folder", []]] as const) {
+    it(`still finds each person's gallery when group photos are ${layout}`, async () => {
+      const { day, dayFolder, a, b } = await setup();
+      photo(dayFolder, ...parts, "group1.jpg");
+      photo(dayFolder, ...parts, "group2.jpg");
+      await scan();
+      expect((await of(a.id)).map((g) => g.photoCount)).toEqual([1]);
+      expect((await of(b.id)).map((g) => g.photoCount)).toEqual([1]);
+      expect((await of(day)).map((g) => g.photoCount)).toEqual([2]);
+    });
+  }
+
+  it("moves a never-shared draft gallery to whoever now owns its folder", async () => {
+    const day = await makeDay();
+    const old = (await call("POST", `/shoots/${day}/people`, { name: "Sam Carter" })).body.child;
+    await scan();
+    expect(await of(old.id)).toHaveLength(1);
+    expect((await call("PATCH", `/shoots/${old.id}`, { status: "cancelled" })).status).toBe(200);
+    fs.rmSync(path.join(galleries, old.folderPath), { recursive: true });
+    await scan();
+    const again = (await call("POST", `/shoots/${day}/people`, { name: "Sam Carter" })).body.child;
+    expect(again.folderPath).toBe(old.folderPath);
+    photo(again.folderPath, "Gallery", "sam.jpg");
+    await scan();
+    expect((await of(again.id)).map((g) => g.photoCount)).toEqual([1]);
+    expect(await of(old.id)).toEqual([]);
+  });
+});

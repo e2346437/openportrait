@@ -91,13 +91,15 @@ export class GalleryIngest {
     const result: ScanResult = { galleries: 0, added: 0, changed: 0, missing: 0, waiting: 0, unmatched: 0 };
     if (!fs.existsSync(galleriesDir)) return result;
     const rules = folderRules(this.deps.settings);
-    const candidates = discover(galleriesDir, rules);
+    const people = this.peopleFolders();
+    const candidates = discover(galleriesDir, rules, people);
     const seenFolders = new Set<string>();
 
     for (const c of candidates) {
       seenFolders.add(c.shootFolder);
       const g = db.select().from(gallery).where(eq(gallery.shootFolder, c.shootFolder)).get();
       if (g) {
+        this.followFolderOwner(g);
         if (g.folderPath !== c.root || g.sourceMissing) {
           db.update(gallery).set({ folderPath: c.root, sourceMissing: false, updatedAt: new Date() }).where(eq(gallery.id, g.id)).run();
         }
@@ -108,7 +110,7 @@ export class GalleryIngest {
         result.missing += r.missing;
         result.waiting += r.waiting;
       } else {
-        if (this.upsertInbox(c.shootFolder, c.root)) {
+        if (this.upsertInbox(c.shootFolder, c.root, people)) {
           // A folder that belongs to a shoot in the CRM becomes its gallery as soon as it has stopped changing.
           const row = db.select().from(ingestFolder).where(eq(ingestFolder.relPath, c.shootFolder)).get();
           if (row && row.state === "unmatched" && row.stable && this.matchShoot(c.shootFolder)) {
@@ -167,6 +169,28 @@ export class GalleryIngest {
     this.followUp.unref();
   }
 
+  /** Folders (lower-cased) of shoots that sit inside a group day's folder. */
+  private peopleFolders(): Set<string> {
+    const rows = this.deps.db.select({ kind: shoot.kind, folderPath: shoot.folderPath }).from(shoot).where(isNotNull(shoot.folderPath)).all();
+    const days = rows.filter((r) => r.kind === "group_day").map((r) => `${r.folderPath!.toLowerCase()}/`);
+    return new Set(rows.map((r) => r.folderPath!.toLowerCase()).filter((p) => days.some((d) => p.startsWith(d))));
+  }
+
+  /**
+   * A gallery made for a folder that now belongs to another shoot (someone removed and added again) moves
+   * to that shoot. Only a draft that was never published moves, so nothing a client has seen changes hands.
+   */
+  private followFolderOwner(g: typeof gallery.$inferSelect): void {
+    if (g.status !== "draft" || g.publishedAt) return;
+    const owner = this.matchShoot(g.shootFolder);
+    if (!owner || owner.id === g.shootId) return;
+    if (g.shootId) {
+      const current = this.deps.db.select({ folderPath: shoot.folderPath }).from(shoot).where(eq(shoot.id, g.shootId)).get();
+      if (current?.folderPath?.toLowerCase() === g.shootFolder.toLowerCase()) return;
+    }
+    this.deps.db.update(gallery).set({ shootId: owner.id, updatedAt: new Date() }).where(eq(gallery.id, g.id)).run();
+  }
+
   /** The shoot whose folder this is, if any. */
   private matchShoot(relPath: string) {
     return this.deps.db
@@ -178,9 +202,9 @@ export class GalleryIngest {
   }
 
   /** Records (or refreshes) a folder in the Unmatched inbox. Returns true when it is waiting for the studio. */
-  private upsertInbox(shootFolder: string, root: string): boolean {
+  private upsertInbox(shootFolder: string, root: string, people: ReadonlySet<string>): boolean {
     const { db, galleriesDir } = this.deps;
-    const files = [...listGalleryFiles(galleriesDir, root).values()].flat();
+    const files = [...listGalleryFiles(galleriesDir, root, people).values()].flat();
     const existing = db.select().from(ingestFolder).where(eq(ingestFolder.relPath, shootFolder)).get();
     const samples = files.slice(0, SAMPLE_COUNT);
     let newest = 0;
@@ -216,7 +240,7 @@ export class GalleryIngest {
     const out = { added: 0, changed: 0, missing: 0, waiting: 0 };
     const g = db.select().from(gallery).where(eq(gallery.id, galleryId)).get();
     if (!g) return out;
-    const files = fs.existsSync(resolveInside(galleriesDir, g.folderPath)) ? listGalleryFiles(galleriesDir, g.folderPath) : new Map<string, string[]>();
+    const files = fs.existsSync(resolveInside(galleriesDir, g.folderPath)) ? listGalleryFiles(galleriesDir, g.folderPath, this.peopleFolders()) : new Map<string, string[]>();
 
     const sets = new Map(db.select().from(gallerySet).where(eq(gallerySet.galleryId, g.id)).all().map((s) => [s.folderName, s]));
     let nextSort = Math.max(-1, ...[...sets.values()].map((s) => s.sort)) + 1;

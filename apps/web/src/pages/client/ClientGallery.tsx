@@ -191,7 +191,7 @@ export function ClientGalleryPage() {
   const studioName = data.studio.name;
 
   const shareGallery = async () => {
-    const url = window.location.origin + window.location.pathname;
+    const url = window.location.origin + (data.parent ? `/g/${encodeURIComponent(data.parent.slug)}` : window.location.pathname);
     try {
       if (navigator.share) await navigator.share({ title: g.title, url });
       else {
@@ -326,7 +326,7 @@ export function ClientGalleryPage() {
             <h2 id="subgals-h">Subgalleries</h2>
             <div className="setcards">
               {data.subgalleries.map((t) => (
-                <a key={t.slug} className="setcard" href={`/g/${encodeURIComponent(t.slug)}?via=${encodeURIComponent(slug)}`}>
+                <a key={t.id} className="setcard" href={`/g/${encodeURIComponent(t.id)}?via=${encodeURIComponent(slug)}`}>
                   <div className="sc-img" style={t.cover ? { backgroundImage: `url(${t.cover.preview}), url(${t.cover.placeholder ?? ""})`, backgroundPosition: focalPos(t.coverFocalX, t.coverFocalY) } : undefined} />
                   <b>{t.name}</b>
                   <span>{plural(t.count, "photo")}</span>

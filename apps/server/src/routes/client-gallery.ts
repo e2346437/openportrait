@@ -52,19 +52,14 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
   const passToken = (g: Gallery) => secrets.sign("gallery-password", `${g.id}:${g.passwordHash ?? ""}`);
 
   /**
-   * A person's gallery opened from the day's gallery page (`?via=<day gallery slug>`). It counts only when the day has
-   * Subgalleries switched on, this person is included, both galleries are live and the day's gallery has not expired.
-   * Then the day's gallery decides password and end date; the person's own watermark and download lock still apply.
-   * Anything else returns null and the person's gallery is treated on its own terms.
+   * A person's gallery opened from the day's gallery page: `/g/<person's gallery id>?via=<day gallery slug>`. The person's own
+   * link is never sent to the visitor; the id in the page works only together with `via`. It resolves only while the day's
+   * gallery is live and unexpired, the day has Subgalleries on, and the person is included and published. Then the day's
+   * gallery decides password and end date; the person's own password and end date are not used, and their watermark and
+   * download lock still are. Anything else is a plain not-found.
    */
-  const viaParent = (req: FastifyRequest, g: Gallery): Gallery | null => {
-    const slug = (req.query as { via?: unknown } | undefined)?.via;
-    if (typeof slug !== "string" || !slug || slug.length > 120 || g.status !== "live") return null;
-    const parent = db.select().from(gallery).where(eq(gallery.slug, slug.toLowerCase())).get();
-    if (!parent || parent.id === g.id || parent.status !== "live") return null;
-    if (parent.expiresAt && parent.expiresAt.getTime() < Date.now()) return null;
-    return subgalleryKids(parent).some((k) => k.g.id === g.id) ? parent : null;
-  };
+  const viaOf = new WeakMap<object, Gallery>();
+  const viaParent = (req: FastifyRequest, _g?: Gallery): Gallery | null => viaOf.get(req) ?? null;
 
   /** The people on the day this gallery belongs to who may show as folders: day switched on, person included, gallery published. */
   const subgalleryKids = (parent: Gallery) => {
@@ -83,7 +78,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
   /** What a visitor still has to do before seeing photos. Staff previewing skip it. */
   const gateFor = (req: FastifyRequest, g: Gallery, who: string | null) => {
     if (req.user) return null;
-    const parent = viaParent(req, g);
+    const parent = viaParent(req);
     if (parent) g = parent;
     const password = g.accessMode === "password" && !!g.passwordHash && req.cookies[passCookie(g)] !== passToken(g);
     const register = g.registration !== "none" && !who ? g.registration : null;
@@ -114,13 +109,25 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
       void reply.code(429).header("retry-after", String(wait)).send({ error: "rate_limited", message: "Too many tries. Wait a minute and check the link." });
       return null;
     }
+    const via = (req.query as { via?: unknown } | undefined)?.via;
+    if (via !== undefined) {
+      const parent = typeof via === "string" && via.length <= 120 ? db.select().from(gallery).where(eq(gallery.slug, via.toLowerCase())).get() : undefined;
+      const hit = parent && parent.status === "live" && !(parent.expiresAt && parent.expiresAt.getTime() < Date.now()) ? subgalleryKids(parent).find((k) => k.g.id === req.params.slug) : undefined;
+      if (!parent || !hit) {
+        recordMiss(ip);
+        void reply.code(404).send({ error: "not_found", message: "This gallery isn't available. Check the link, or ask your photographer for a new one." });
+        return null;
+      }
+      viaOf.set(req, parent);
+      return hit.g;
+    }
     const g = db.select().from(gallery).where(eq(gallery.slug, req.params.slug.toLowerCase())).get();
     if (!g || (g.status !== "live" && !req.user)) {
       recordMiss(ip);
       void reply.code(404).send({ error: "not_found", message: "This gallery isn't available. Check the link, or ask your photographer for a new one." });
       return null;
     }
-    if (g.expiresAt && g.expiresAt.getTime() < Date.now() && !req.user && !viaParent(req, g)) {
+    if (g.expiresAt && g.expiresAt.getTime() < Date.now() && !req.user) {
       void reply.code(410).send({ error: "expired", message: "This gallery has expired. Ask your photographer if you need it back." });
       return null;
     }
@@ -156,7 +163,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
     const cover = ready.find((p) => p.id === g.coverPhotoId) ?? ready[0] ?? null;
     const mark = cover ? proofMarkFor(policy, wm, g, sets.find((x) => x.id === cover.setId) ?? null) : null;
     return {
-      slug: g.slug,
+      id: g.id,
       name,
       count: ready.length,
       cover: cover ? { id: cover.id, thumb: previewUrl(secrets, cover, "thumb", mark), preview: previewUrl(secrets, cover, "preview", mark), placeholder: cover.placeholder, width: cover.width, height: cover.height } : null,
@@ -196,13 +203,13 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
     const lists = db.select().from(favoriteList).where(eq(favoriteList.galleryId, g.id)).all();
     reply.header("Cache-Control", "private, no-store");
     const gate = gateFor(req, g, who);
-    const viaOf = viaParent(req, g);
+    const parentOf = viaParent(req);
     if (gate) {
       // Nothing about the photos is sent until the visitor gets through. A password hides even the cover.
       return {
         studio: { name: settings.get("studio.name") ?? "", email: settings.get("studio.email") ?? "", logo: studioLogo() },
         gate,
-        gallery: { title: g.title, slug: g.slug, preview: false, design: designOf(g), cover: gate.password ? null : coverOf(g.coverPhotoId, visible[0]), coverFocalX: g.coverFocalX, coverFocalY: g.coverFocalY, welcomeMessage: null, date: null },
+        gallery: { title: g.title, slug: parentOf ? g.id : g.slug, preview: false, design: designOf(g), cover: gate.password ? null : coverOf(g.coverPhotoId, visible[0]), coverFocalX: g.coverFocalX, coverFocalY: g.coverFocalY, welcomeMessage: null, date: null },
         sets: [],
         photos: [],
         subgalleries: [],
@@ -216,7 +223,7 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
       gallery: {
         title: g.title,
         welcomeMessage: g.welcomeMessage,
-        slug: g.slug,
+        slug: parentOf ? g.id : g.slug,
         preview: g.status !== "live",
         /** Only signed-in staff get this: it switches on the Delete button when you're looking through the gallery with a client. */
         staffId: req.user ? g.id : null,
@@ -242,8 +249,8 @@ export async function clientGalleryRoutes(app: FastifyInstance) {
         }))
         .filter((s) => s.count > 0),
       photos: visible.map((p) => photoJson(secrets, p, markFor(p))),
-      subgalleries: viaOf ? [] : subgalleryKids(g).map(subgalleryTile).filter((t) => t.count > 0),
-      parent: viaOf ? { slug: viaOf.slug, title: viaOf.title } : null,
+      subgalleries: parentOf ? [] : subgalleryKids(g).map(subgalleryTile).filter((t) => t.count > 0),
+      parent: parentOf ? { slug: parentOf.slug, title: parentOf.title } : null,
       lists: lists.sort((a, b) => a.sort - b.sort).map((l) => ({ id: l.id, name: l.name, maxCount: l.maxCount })),
       me: me(g, who),
     };

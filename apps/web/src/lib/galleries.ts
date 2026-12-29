@@ -213,7 +213,8 @@ export interface ClientGallery {
 }
 
 export interface Subgallery {
-  slug: string;
+  /** Opens only together with the day gallery's address (`?via=`); it is not the person's own link. */
+  id: string;
   name: string;
   count: number;
   cover: ClientCover | null;

@@ -478,7 +478,9 @@ describe("subgalleries on the day's gallery", () => {
     expect((await turnOn(day)).body.subgalleries).toBe(true);
     const page = await api("GET", `/api/g/${gal}`);
     expect(page.body.subgalleries.map((t: { name: string }) => t.name)).toEqual(["Jane Smith"]);
-    expect(page.body.subgalleries[0]).toMatchObject({ slug: a.slug, count: 1 });
+    expect(page.body.subgalleries[0]).toMatchObject({ id: `gal-${a.child.id}`, count: 1 });
+    // The person's own link is never in the page.
+    expect(JSON.stringify(page.body)).not.toContain(a.slug);
     expect(page.body.subgalleries[0].cover.thumb).toContain("-pf-");
     await turnOn(day, false);
     expect((await api("GET", `/api/g/${gal}`)).body.subgalleries).toEqual([]);
@@ -499,44 +501,57 @@ describe("subgalleries on the day's gallery", () => {
     expect((await turnOn(s.id)).status).toBe(400);
   });
 
-  it("opens a person's gallery under the day's password, and ignores the person's own password and end date", async () => {
+  /** Opens the person's folder from the day's gallery: the id in the tile, never the person's own slug. */
+  const folder = (gal: string, a: { child: { id: string } }, cookies = "") => api("GET", `/api/g/gal-${a.child.id}?via=${gal}`, undefined, cookies);
+
+  it("opens a person under the day's password and ignores the person's own password and end date", async () => {
     const day = await makeDay();
     const gal = await dayGallery(day, { password: "day password" });
     const a = await publishedPerson(day, "Jane Smith", { password: "own password", expired: true });
     await turnOn(day);
-    // Straight to the person's link: their own end date and password still rule.
+    // Straight to the person's own link: their own end date still rules.
     expect((await api("GET", `/api/g/${a.slug}`)).status).toBe(410);
     // Through the day's gallery without its password: nothing opens.
-    const closed = await api("GET", `/api/g/${a.slug}?via=${gal}`);
+    const closed = await folder(gal, a);
     expect(closed.body.gate).toMatchObject({ password: true });
     expect(closed.body.photos).toEqual([]);
     const ok = await api("POST", `/api/g/${gal}/unlock`, { password: "day password" });
     const c = ok.res.cookies[0]!;
     const cookies = `${c.name}=${c.value}`;
-    const via = await api("GET", `/api/g/${a.slug}?via=${gal}`, undefined, cookies);
+    const via = await folder(gal, a, cookies);
     expect(via.status).toBe(200);
     expect(via.body.gate).toBeUndefined();
     expect(via.body.photos).toHaveLength(1);
     expect(via.body.parent).toEqual({ slug: gal, title: "Acme Corp" });
+    // The person's own link is not in the response, and the id alone opens nothing.
+    expect(JSON.stringify(via.body)).not.toContain(a.slug);
+    expect((await api("GET", `/api/g/gal-${a.child.id}`, undefined, cookies)).status).toBe(404);
     // The person's own download lock and watermark still apply.
     expect(via.body.photos[0].thumb).toContain("-pf-");
   });
 
-  it("does not open a person through the day's gallery when subgalleries is off, they are left out, or the day's gallery has expired", async () => {
+  it("stops opening folders when subgalleries is off, the person is left out or unpublished, or the day's gallery expires or is unpublished", async () => {
     const day = await makeDay();
     const gal = await dayGallery(day);
-    const a = await publishedPerson(day, "Jane Smith", { password: "own password" });
-    const b = await publishedPerson(day, "Left Out", { password: "own password", include: false });
-    const off = await api("GET", `/api/g/${a.slug}?via=${gal}`);
-    expect(off.body.gate).toMatchObject({ password: true });
-    await turnOn(day);
-    expect((await api("GET", `/api/g/${a.slug}?via=${gal}`)).body.gate).toBeUndefined();
-    expect((await api("GET", `/api/g/${b.slug}?via=${gal}`)).body.gate).toMatchObject({ password: true });
-    expect((await api("GET", `/api/g/${a.slug}?via=nonsense`)).body.gate).toMatchObject({ password: true });
+    const a = await publishedPerson(day, "Jane Smith");
+    const b = await publishedPerson(day, "Left Out", { include: false });
+    const d = await publishedPerson(day, "Draft Person", { live: false });
     const { tables } = await import("@openportrait/db");
-    app.ctx.db.update(tables.gallery).set({ expiresAt: new Date(Date.now() - 1000) }).where((await import("drizzle-orm")).eq(tables.gallery.id, gal)).run();
+    const { eq } = await import("drizzle-orm");
+    expect((await folder(gal, a)).status).toBe(404); // Subgalleries off
+    await turnOn(day);
+    expect((await folder(gal, a)).status).toBe(200);
+    expect((await folder(gal, b)).status).toBe(404);
+    expect((await folder(gal, d)).status).toBe(404);
+    expect((await api("GET", `/api/g/gal-${a.child.id}?via=nonsense`)).status).toBe(404);
+    await call("PATCH", `/shoots/${a.child.id}`, { showOnMaster: false });
+    expect((await folder(gal, a)).status).toBe(404); // person switched off
+    await call("PATCH", `/shoots/${a.child.id}`, { showOnMaster: true });
+    app.ctx.db.update(tables.gallery).set({ status: "draft" }).where(eq(tables.gallery.id, gal)).run();
+    expect((await folder(gal, a)).status).toBe(404); // day's gallery unpublished
+    app.ctx.db.update(tables.gallery).set({ status: "live", expiresAt: new Date(Date.now() - 1000) }).where(eq(tables.gallery.id, gal)).run();
     expect((await api("GET", `/api/g/${gal}`)).status).toBe(410);
-    expect((await api("GET", `/api/g/${a.slug}?via=${gal}`)).body.gate).toMatchObject({ password: true });
+    expect((await folder(gal, a)).status).toBe(404); // day's gallery expired
   });
 
   it("old organisation page links stop working and say the page has moved", async () => {

@@ -4,7 +4,7 @@
 ARG NODE_VERSION=22
 # Pinned by digest so a build is reproducible; Dependabot proposes new digests weekly (.github/dependabot.yml).
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d
-ARG CLOUDFLARED_VERSION=2026.10.7
+ARG CLOUDFLARED_VERSION=2026.12.2
 ARG TINI_VERSION=0.19.0
 ARG GOSU_VERSION=1.19
 
@@ -44,7 +44,7 @@ LABEL org.opencontainers.image.title="OpenPortrait" \
       org.opencontainers.image.version="${VERSION}"
 
 # libpam (CVE-2025-6020, fixed in 1.5.2-6+deb12u3), libzstd1 (CVE-2026-124851) and zlib1g (CVE-2026-85091) are upgraded in the same layer.
-# So are util-linux and its libraries (CVE-2026-53613) and glibc (CVE-2026-136270).
+# So are util-linux and its libraries (CVE-2026-53613), glibc (CVE-2026-136270), and login/passwd (CVE-2026-150246).
 # Debian DLA-4880-1. Use TLS and disable redirects and retries during the
 # bootstrap upgrade because this layer starts with the affected APT client.
 # The slim image lacks the OS trust bundle. Bootstrap with Node's bundled roots.
@@ -52,7 +52,7 @@ RUN node -e 'console.log(require("node:tls").rootCertificates.join("\n"))' > /tm
   && sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.list.d/debian.sources \
   && apt-get -o Acquire::https::CAInfo=/tmp/apt-roots.pem -o Acquire::Retries=0 -o Acquire::https::AllowRedirect=false update \
   && apt-get -o Acquire::https::CAInfo=/tmp/apt-roots.pem -o Acquire::Retries=0 -o Acquire::https::AllowRedirect=false install -y --no-install-recommends --only-upgrade apt libapt-pkg6.0 libpam0g libpam-modules libpam-modules-bin libpam-runtime libzstd1 zlib1g \
-       bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra libc6 libc-bin \
+       bsdutils libblkid1 libmount1 libsmartcols1 libuuid1 mount util-linux util-linux-extra libc6 libc-bin login passwd \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 2.6.2 \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libapt-pkg6.0)" ge 2.6.2 \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libpam-modules)" ge 1.5.2-6+deb12u3 \
@@ -60,6 +60,8 @@ RUN node -e 'console.log(require("node:tls").rootCertificates.join("\n"))' > /tm
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' zlib1g)" ge 1:1.2.13.dfsg-1+deb12u1 \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' util-linux)" ge 2.38.1-5+deb12u4 \
   && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' libc6)" ge 2.36-9+deb12u15 \
+  && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' login)" ge 1:4.13.1+dfsg1-0+deb12u1 \
+  && dpkg --compare-versions "$(dpkg-query -W -f='${Version}' passwd)" ge 1:4.13.1+dfsg1-0+deb12u1 \
   && rm -rf /tmp/apt-roots.pem /var/lib/apt/lists/*
 
 # Static release binaries: cloudflared for the built-in tunnel, tini as PID 1, gosu to drop to PUID:PGID.

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Callout, Field, Panel, StatusChip, Switch, TextInput, useToast } from "@openportrait/ui";
+import { Button, Callout, Field, Panel, StatusChip, Switch, TextInput, copyText, useToast } from "@openportrait/ui";
 import { api } from "../lib/api.js";
 
 interface Master {
@@ -45,11 +45,10 @@ export function GroupDayMaster({ shootId }: { shootId: string }) {
   };
   const copy = async () => {
     if (!m?.link) return;
-    try {
-      await navigator.clipboard.writeText(m.link);
-      toast("Link copied");
-    } catch {
-      toast("Select the link and copy it", "bad");
+    if (await copyText(m.link)) toast("Link copied");
+    else {
+      (document.getElementById("master-link") as HTMLInputElement | null)?.select();
+      toast("Couldn't copy. The link is selected, press Ctrl+C or Cmd+C.", "bad");
     }
   };
 
@@ -65,7 +64,7 @@ export function GroupDayMaster({ shootId }: { shootId: string }) {
       {m.enabled && m.link ? (
         <div className="form-grid" style={{ marginTop: 12 }}>
           <div className="span-2">
-            <Field label="Link">{(p) => <TextInput {...p} readOnly value={m.link ?? ""} onFocus={(e) => e.currentTarget.select()} />}</Field>
+            <Field label="Link">{(p) => <TextInput {...p} id="master-link" readOnly value={m.link ?? ""} onFocus={(e) => e.currentTarget.select()} />}</Field>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
               <Button size="sm" icon="copy" onClick={() => void copy()}>
                 Copy link

@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Button, Callout, Field, Panel, TextInput, useToast } from "@openportrait/ui";
 import { api } from "../../lib/api.js";
 import { useSession } from "../../lib/session.js";
@@ -20,6 +20,7 @@ interface GallerySettings {
 }
 
 export function GallerySettingsPage() {
+  const lockName = useId();
   const { me } = useSession();
   const toast = useToast();
   const owner = me?.user?.role === "owner";
@@ -75,7 +76,7 @@ export function GallerySettingsPage() {
           <legend className="sr-only">Default download lock</legend>
           {(Object.keys(LOCK_LABELS) as DownloadLock[]).map((k) => (
             <label key={k} className="opt">
-              <input type="radio" name="lock" checked={form.defaultDownloadLock === k} onChange={() => setForm({ ...form, defaultDownloadLock: k })} />
+              <input type="radio" name={lockName} checked={form.defaultDownloadLock === k} onChange={() => setForm({ ...form, defaultDownloadLock: k })} />
               <span className="t">
                 <b>{LOCK_LABELS[k].title}</b>
                 <span>{LOCK_LABELS[k].body}</span>

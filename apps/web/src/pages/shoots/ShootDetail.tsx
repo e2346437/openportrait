@@ -9,6 +9,7 @@ import { SHOOT_STATUS, type ShootDetail, type ShootEvent, type ShootStatus, type
 import { useSubmit } from "../../lib/useForm.js";
 import { useLoad } from "../../lib/useLoad.js";
 import { RunSheetPanel } from "../../components/RunSheet.js";
+import { ShotListPanel } from "../../components/ShotList.js";
 import { TaskList } from "../../components/TaskList.js";
 import { ContractsPanel, GalleriesPanel, OrdersPanel } from "../../components/RelatedPanels.js";
 import { RichTextEditor } from "../../components/RichTextEditor.js";
@@ -153,6 +154,8 @@ export function ShootDetailPage() {
           </Panel>
 
           {shoot.kind === "group_day" ? <GroupDayPanel shoot={shoot} onChange={setData} /> : null}
+
+          <ShotListPanel shootId={id} />
 
           <RunSheetPanel shootId={id} />
 

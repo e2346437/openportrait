@@ -1320,3 +1320,33 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .include-check { display: flex; gap: 10px; align-items: flex-start; }
 .include-check input { margin-top: 3px; }
 .include-check small { display: block; color: var(--ink-3); font-size: 13px; font-weight: 400; }
+
+/* ---- shot list ---- */
+.shot-section + .shot-section { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.shot-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin-bottom: var(--s3); }
+.shot-section-head h3 { margin: 0; font-size: 15px; }
+.shot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.shot-node { min-width: 0; }
+.shot-card { display: flex; align-items: center; gap: var(--s3); padding: 8px 8px 8px 6px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); cursor: grab; }
+.shot-node.dragging > .shot-card { opacity: 0.45; }
+.shot-node.drop-target > .shot-card { border-style: dashed; border-color: var(--accent); }
+.shot-grip { color: var(--ink-3); letter-spacing: -2px; font-size: 14px; user-select: none; flex: none; padding: 0 2px; }
+.shot-thumb { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; flex: none; background: var(--surface-2); }
+.shot-thumb.blank { display: grid; place-items: center; color: var(--ink-3); }
+.shot-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.shot-main .struck { text-decoration: line-through; color: var(--ink-3); }
+.shot-age, .shot-sub { color: var(--ink-3); font-size: 13.5px; }
+.shot-sub { white-space: pre-wrap; }
+.shot-tick { flex: none; width: 36px; height: 36px; border-radius: 8px; border: 2px solid var(--ink-3); background: var(--surface); color: var(--accent-ink); display: grid; place-items: center; cursor: pointer; }
+.shot-tick.on { background: var(--accent); border-color: var(--accent); }
+.shot-tick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shot-kids { margin: var(--s2) 0 0 var(--s4); padding-left: var(--s3); border-left: 2px solid var(--line); display: grid; gap: var(--s2); justify-items: start; border-radius: 4px; }
+.shot-kids > .shot-list { justify-self: stretch; }
+.shot-kids.can-drop { border-left-color: var(--accent); background: var(--surface-2); padding-block: var(--s2); }
+.shot-node.k-location > .shot-card, .shot-node.k-people_group > .shot-card { background: var(--surface-2); font-weight: 600; }
+.shot-people-pick { border: 1px solid var(--line); border-radius: var(--r); padding: var(--s3); display: grid; gap: var(--s2); max-height: 220px; overflow: auto; }
+.shot-people-pick legend { padding: 0 6px; font-size: 13px; color: var(--ink-3); }
+.shot-photo-row { display: flex; gap: var(--s3); align-items: center; flex-wrap: wrap; }
+.shot-photo-preview { width: 120px; height: 90px; object-fit: cover; border-radius: 8px; background: var(--surface-2); display: grid; place-items: center; color: var(--ink-3); }
+.shot-photo-actions, .shot-nudge { display: flex; gap: var(--s2); align-items: center; flex-wrap: wrap; }
+@media (max-width: 560px) { .shot-kids { margin-left: var(--s2); padding-left: var(--s2); } .shot-thumb { width: 44px; height: 44px; } }

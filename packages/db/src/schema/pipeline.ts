@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { blob, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { contact } from "./people.js";
 
 const now = sql`(unixepoch('subsec') * 1000)`;
@@ -227,5 +227,58 @@ export const masterAccess = sqliteTable("master_access", {
   disabledAt: integer({ mode: "timestamp_ms" }),
   views: integer().notNull().default(0),
   lastViewedAt: integer({ mode: "timestamp_ms" }),
+  createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
+});
+
+/**
+ * One node of a shoot's shot list. A single tree keeps drag and drop simple:
+ * people group > person, and location > spot > shot group > pose.
+ * `kind` decides where a node may sit; the domain code enforces it.
+ */
+export const shotNode = sqliteTable(
+  "shot_node",
+  {
+    id: text().primaryKey(),
+    shootId: text()
+      .notNull()
+      .references(() => shoot.id, { onDelete: "cascade" }),
+    parentId: text(),
+    kind: text({ enum: ["people_group", "person", "location", "spot", "shot_group", "pose"] }).notNull(),
+    name: text().notNull(),
+    /** A person's age, as typed ("34", "about 60", "toddler"). */
+    age: text(),
+    /** A person's relationship note, or the notes on a spot, group or pose. */
+    note: text(),
+    photoId: text(),
+    /** The studio contact a person is, when they are one. Plain people have none. */
+    contactId: text().references(() => contact.id, { onDelete: "set null" }),
+    /** A pose that has been shot. */
+    done: integer({ mode: "boolean" }).notNull().default(false),
+    position: integer().notNull().default(0),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
+  },
+  (t) => [index("shot_node_shoot_idx").on(t.shootId, t.parentId, t.position)],
+);
+
+/** Who is in a shot group. People are ticked individually, so one group can mix people from different people groups. */
+export const shotGroupPerson = sqliteTable(
+  "shot_group_person",
+  {
+    groupId: text()
+      .notNull()
+      .references(() => shotNode.id, { onDelete: "cascade" }),
+    personId: text()
+      .notNull()
+      .references(() => shotNode.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.personId] })],
+);
+
+/** An example photo, resized to fit 1200 px and kept in the database so it is backed up with everything else. */
+export const shotPhoto = sqliteTable("shot_photo", {
+  id: text().primaryKey(),
+  shootId: text().references(() => shoot.id, { onDelete: "cascade" }),
+  mime: text().notNull(),
+  data: blob({ mode: "buffer" }).notNull(),
   createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
 });

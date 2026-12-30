@@ -141,6 +141,26 @@ export const shootTask = sqliteTable(
  * One line of a shoot's day-of run sheet ("3:30 Golden-hour portraits at the pier").
  * `startMinutes` is the wall-clock time as minutes after midnight, in the studio's time zone.
  */
+/**
+ * The shareable One Page for a shoot. Two private links: one for the client, one for the team (second shooter,
+ * assistant). A null token means that link is off. Each link has its own list of sections it shows.
+ */
+export const shootOnePage = sqliteTable(
+  "shoot_one_page",
+  {
+    shootId: text()
+      .primaryKey()
+      .references(() => shoot.id, { onDelete: "cascade" }),
+    clientToken: text(),
+    teamToken: text(),
+    /** JSON arrays of section keys. Null means the defaults in the domain code. */
+    clientSections: text({ mode: "json" }).$type<string[]>(),
+    teamSections: text({ mode: "json" }).$type<string[]>(),
+    updatedAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
+  },
+  (t) => [uniqueIndex("shoot_one_page_client_idx").on(t.clientToken), uniqueIndex("shoot_one_page_team_idx").on(t.teamToken)],
+);
+
 export const shootRunItem = sqliteTable(
   "shoot_run_item",
   {

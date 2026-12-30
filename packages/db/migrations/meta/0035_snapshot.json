@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "f5f60111-ff8a-48dc-985c-2fe9f0fd9a41",
+  "id": "57958cc0-092e-4ecd-88f0-4d5b89a8c40f",
   "prevId": "56840c1c-0ada-4940-b5aa-3a5fe7a38804",
   "tables": {
     "ai_approval": {
@@ -3028,52 +3028,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "pose_library": {
-      "name": "pose_library",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "photo_id": {
-          "name": "photo_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "shoot": {
       "name": "shoot",
       "columns": {
@@ -3501,6 +3455,88 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "shoot_one_page": {
+      "name": "shoot_one_page",
+      "columns": {
+        "shoot_id": {
+          "name": "shoot_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "client_token": {
+          "name": "client_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "team_token": {
+          "name": "team_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "client_sections": {
+          "name": "client_sections",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "team_sections": {
+          "name": "team_sections",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch('subsec') * 1000)"
+        }
+      },
+      "indexes": {
+        "shoot_one_page_client_idx": {
+          "name": "shoot_one_page_client_idx",
+          "columns": [
+            "client_token"
+          ],
+          "isUnique": true
+        },
+        "shoot_one_page_team_idx": {
+          "name": "shoot_one_page_team_idx",
+          "columns": [
+            "team_token"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "shoot_one_page_shoot_id_shoot_id_fk": {
+          "name": "shoot_one_page_shoot_id_shoot_id_fk",
+          "tableFrom": "shoot_one_page",
+          "tableTo": "shoot",
+          "columnsFrom": [
+            "shoot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "shoot_run_item": {
       "name": "shoot_run_item",
       "columns": {
@@ -3576,89 +3612,6 @@
         "shoot_run_item_shoot_id_shoot_id_fk": {
           "name": "shoot_run_item_shoot_id_shoot_id_fk",
           "tableFrom": "shoot_run_item",
-          "tableTo": "shoot",
-          "columnsFrom": [
-            "shoot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "shoot_share": {
-      "name": "shoot_share",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "shoot_id": {
-          "name": "shoot_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "token": {
-          "name": "token",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "include_notes": {
-          "name": "include_notes",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        },
-        "revoked_at": {
-          "name": "revoked_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "shoot_share_token_idx": {
-          "name": "shoot_share_token_idx",
-          "columns": [
-            "token"
-          ],
-          "isUnique": true
-        },
-        "shoot_share_shoot_idx": {
-          "name": "shoot_share_shoot_idx",
-          "columns": [
-            "shoot_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "shoot_share_shoot_id_shoot_id_fk": {
-          "name": "shoot_share_shoot_id_shoot_id_fk",
-          "tableFrom": "shoot_share",
           "tableTo": "shoot",
           "columnsFrom": [
             "shoot_id"
@@ -3874,259 +3827,6 @@
           "tableTo": "shoot_type",
           "columnsFrom": [
             "shoot_type_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "shot_group_person": {
-      "name": "shot_group_person",
-      "columns": {
-        "group_id": {
-          "name": "group_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "person_id": {
-          "name": "person_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "shot_group_person_group_id_shot_node_id_fk": {
-          "name": "shot_group_person_group_id_shot_node_id_fk",
-          "tableFrom": "shot_group_person",
-          "tableTo": "shot_node",
-          "columnsFrom": [
-            "group_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shot_group_person_person_id_shot_node_id_fk": {
-          "name": "shot_group_person_person_id_shot_node_id_fk",
-          "tableFrom": "shot_group_person",
-          "tableTo": "shot_node",
-          "columnsFrom": [
-            "person_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "shot_group_person_group_id_person_id_pk": {
-          "columns": [
-            "group_id",
-            "person_id"
-          ],
-          "name": "shot_group_person_group_id_person_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "shot_node": {
-      "name": "shot_node",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "shoot_id": {
-          "name": "shoot_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "parent_id": {
-          "name": "parent_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "kind": {
-          "name": "kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "age": {
-          "name": "age",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "photo_id": {
-          "name": "photo_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "contact_id": {
-          "name": "contact_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "done": {
-          "name": "done",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "position": {
-          "name": "position",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        }
-      },
-      "indexes": {
-        "shot_node_shoot_idx": {
-          "name": "shot_node_shoot_idx",
-          "columns": [
-            "shoot_id",
-            "parent_id",
-            "position"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "shot_node_shoot_id_shoot_id_fk": {
-          "name": "shot_node_shoot_id_shoot_id_fk",
-          "tableFrom": "shot_node",
-          "tableTo": "shoot",
-          "columnsFrom": [
-            "shoot_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "shot_node_contact_id_contact_id_fk": {
-          "name": "shot_node_contact_id_contact_id_fk",
-          "tableFrom": "shot_node",
-          "tableTo": "contact",
-          "columnsFrom": [
-            "contact_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "shot_photo": {
-      "name": "shot_photo",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "shoot_id": {
-          "name": "shoot_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "mime": {
-          "name": "mime",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "data": {
-          "name": "data",
-          "type": "blob",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(unixepoch('subsec') * 1000)"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "shot_photo_shoot_id_shoot_id_fk": {
-          "name": "shot_photo_shoot_id_shoot_id_fk",
-          "tableFrom": "shot_photo",
-          "tableTo": "shoot",
-          "columnsFrom": [
-            "shoot_id"
           ],
           "columnsTo": [
             "id"

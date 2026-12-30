@@ -1,3 +1,15 @@
+CREATE TABLE `shoot_share` (
+	`id` text PRIMARY KEY NOT NULL,
+	`shoot_id` text NOT NULL,
+	`token` text NOT NULL,
+	`include_notes` integer DEFAULT false NOT NULL,
+	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL,
+	`revoked_at` integer,
+	FOREIGN KEY (`shoot_id`) REFERENCES `shoot`(`id`) ON UPDATE no action ON DELETE cascade
+);
+--> statement-breakpoint
+CREATE UNIQUE INDEX `shoot_share_token_idx` ON `shoot_share` (`token`);--> statement-breakpoint
+CREATE INDEX `shoot_share_shoot_idx` ON `shoot_share` (`shoot_id`);--> statement-breakpoint
 CREATE TABLE `shot_group_person` (
 	`group_id` text NOT NULL,
 	`person_id` text NOT NULL,

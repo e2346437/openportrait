@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import sharp from "sharp";
 import { z } from "zod";
 import { requireUser } from "../auth.js";
+import * as sheet from "../domain/sheet.js";
 import * as shotlist from "../domain/shotlist.js";
 import { parse } from "../validate.js";
 import { serviceContext } from "./crm.js";
@@ -68,5 +69,20 @@ export async function shotListRoutes(app: FastifyInstance) {
     reply.header("Content-Type", row.mime);
     reply.header("Cache-Control", "private, max-age=31536000, immutable");
     return reply.send(row.data);
+  });
+
+  // The combined run sheet and shot list: a staff preview, a private link, and email.
+  app.get("/shoots/:id/sheet", async (req) => sheet.buildSheet(ctx(req), p(req).id, (req.query as { notes?: string }).notes === "1"));
+  app.get("/shoots/:id/sheet/shares", async (req) => ({ shares: sheet.listShares(ctx(req), p(req).id) }));
+  app.post("/shoots/:id/sheet/shares", async (req, reply) => {
+    const b = parse(z.object({ includeNotes: z.boolean() }), req.body, reply);
+    if (!b) return;
+    return reply.code(201).send(sheet.ensureShare(ctx(req), p(req).id, b.includeNotes));
+  });
+  app.delete("/shoots/:id/sheet/shares/:shareId", async (req) => sheet.revokeShare(ctx(req), p(req).id, (req.params as { shareId: string }).shareId));
+  app.post("/shoots/:id/sheet/email", { config: { rateLimit: { max: 20, timeWindow: "1 minute" } } }, async (req, reply) => {
+    const b = parse(z.object({ to: z.array(z.string().max(254)).max(10), message: z.string().max(2000).optional(), includeNotes: z.boolean() }), req.body, reply);
+    if (!b) return;
+    return sheet.emailSheet(ctx(req), p(req).id, b);
   });
 }

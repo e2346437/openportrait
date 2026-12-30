@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1792c24d-2d25-4314-8514-4c63c5de081e",
+  "id": "b919dfaa-1b71-4dc2-bd67-055adb79e54e",
   "prevId": "56840c1c-0ada-4940-b5aa-3a5fe7a38804",
   "tables": {
     "ai_approval": {
@@ -3530,6 +3530,89 @@
         "shoot_run_item_shoot_id_shoot_id_fk": {
           "name": "shoot_run_item_shoot_id_shoot_id_fk",
           "tableFrom": "shoot_run_item",
+          "tableTo": "shoot",
+          "columnsFrom": [
+            "shoot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "shoot_share": {
+      "name": "shoot_share",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "shoot_id": {
+          "name": "shoot_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "token": {
+          "name": "token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "include_notes": {
+          "name": "include_notes",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(unixepoch('subsec') * 1000)"
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "shoot_share_token_idx": {
+          "name": "shoot_share_token_idx",
+          "columns": [
+            "token"
+          ],
+          "isUnique": true
+        },
+        "shoot_share_shoot_idx": {
+          "name": "shoot_share_shoot_idx",
+          "columns": [
+            "shoot_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "shoot_share_shoot_id_shoot_id_fk": {
+          "name": "shoot_share_shoot_id_shoot_id_fk",
+          "tableFrom": "shoot_share",
           "tableTo": "shoot",
           "columnsFrom": [
             "shoot_id"

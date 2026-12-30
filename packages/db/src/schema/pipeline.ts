@@ -282,3 +282,22 @@ export const shotPhoto = sqliteTable("shot_photo", {
   data: blob({ mode: "buffer" }).notNull(),
   createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
 });
+
+/**
+ * A private, read-only link to a shoot's run sheet and shot list. Whoever has the link can read the sheet until it is
+ * turned off. `includeNotes` decides whether notes and contact details are in it; it is off unless the studio ticks it.
+ */
+export const shootShare = sqliteTable(
+  "shoot_share",
+  {
+    id: text().primaryKey(),
+    shootId: text()
+      .notNull()
+      .references(() => shoot.id, { onDelete: "cascade" }),
+    token: text().notNull(),
+    includeNotes: integer({ mode: "boolean" }).notNull().default(false),
+    createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
+    revokedAt: integer({ mode: "timestamp_ms" }),
+  },
+  (t) => [uniqueIndex("shoot_share_token_idx").on(t.token), index("shoot_share_shoot_idx").on(t.shootId)],
+);

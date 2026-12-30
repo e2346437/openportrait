@@ -107,3 +107,84 @@ describe("shoot shot list", () => {
     expect((await app.inject({ method: "GET", url: `/api/studio/shoots/${id}/shot-list` })).statusCode).toBe(401);
   });
 });
+
+import { setTransportFactory } from "../src/domain/email.js";
+
+describe("shared run sheet", () => {
+  const pub = async (url: string) => {
+    const r = await app.inject({ method: "GET", url: `/api/public${url}` });
+    return { status: r.statusCode, body: r.body && r.headers["content-type"]?.toString().includes("json") ? r.json() : null, raw: r };
+  };
+  async function seed() {
+    const id = await makeShoot();
+    await staff("POST", `/shoots/${id}/run-sheet`, { startMinutes: 600, title: "First look", notes: "Bring the 85mm" });
+    const pg = await add(id, { kind: "people_group", name: "Family" });
+    const person = await add(id, { kind: "person", parentId: pg.id, name: "Ann", age: "62", note: "Divorced, keep apart from Dad" });
+    const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#336699" } }).png().toBuffer();
+    const up = await app.inject({ method: "PUT", url: `/api/studio/shoots/${id}/shot-list-photos`, payload: png, headers: { cookie, "content-type": "image/png" } });
+    const { photoId } = up.json() as { photoId: string };
+    await staff("PATCH", `/shoots/${id}/shot-list/${person.id}`, { photoId });
+    return { id, photoId };
+  }
+
+  it("a link without notes carries no notes, phone numbers or contact links; with notes it does", async () => {
+    const { id, photoId } = await seed();
+    const link = (await staff("POST", `/shoots/${id}/sheet/shares`, { includeNotes: false })).body as { url: string };
+    const token = link.url.split("/sheet/")[1]!;
+    const view = (await pub(`/sheet/${token}`)).body;
+    expect(JSON.stringify(view)).not.toContain("Divorced");
+    expect(JSON.stringify(view)).not.toContain("85mm");
+    expect(view.nodes.find((n: { kind: string }) => n.kind === "person").age).toBe("62");
+    expect(view.client.phone).toBeNull();
+    expect((await pub(`/sheet/${token}/photo/${photoId}`)).status).toBe(200);
+    const withNotes = (await staff("POST", `/shoots/${id}/sheet/shares`, { includeNotes: true })).body as { url: string };
+    const full = (await pub(`/sheet/${withNotes.url.split("/sheet/")[1]}`)).body;
+    expect(JSON.stringify(full)).toContain("Divorced");
+    expect(JSON.stringify(full)).toContain("85mm");
+  });
+
+  it("reuses a live link, and turning it off makes the page and photos disappear", async () => {
+    const { id, photoId } = await seed();
+    const a = (await staff("POST", `/shoots/${id}/sheet/shares`, { includeNotes: false })).body as { id: string; url: string };
+    const b = (await staff("POST", `/shoots/${id}/sheet/shares`, { includeNotes: false })).body as { id: string };
+    expect(b.id).toBe(a.id);
+    const token = a.url.split("/sheet/")[1]!;
+    await staff("DELETE", `/shoots/${id}/sheet/shares/${a.id}`);
+    expect((await pub(`/sheet/${token}`)).status).toBe(404);
+    expect((await pub(`/sheet/${token}/photo/${photoId}`)).status).toBe(404);
+    expect((await staff("GET", `/shoots/${id}/sheet/shares`)).body.shares).toEqual([]);
+  });
+
+  it("serves nothing for a wrong token, and no other shoot's photo through a valid link", async () => {
+    const { id } = await seed();
+    const other = await seed();
+    expect((await pub("/sheet/not-a-real-token")).status).toBe(404);
+    const a = (await staff("POST", `/shoots/${id}/sheet/shares`, { includeNotes: true })).body as { url: string };
+    expect((await pub(`/sheet/${a.url.split("/sheet/")[1]}/photo/${other.photoId}`)).status).toBe(404);
+  });
+
+  it("emails the link through the studio mailbox, without notes unless asked, and says plainly when email isn't set up", async () => {
+    const { id } = await seed();
+    expect((await staff("POST", `/shoots/${id}/sheet/email`, { to: ["a@example.com"], includeNotes: false })).status).toBe(409);
+    const sent: Array<{ to: unknown; subject: string; text: string }> = [];
+    setTransportFactory(() => ({ sendMail: async (m: { to: unknown; subject: string; text: string }) => (sent.push({ to: m.to, subject: m.subject, text: m.text }), {} as never) }));
+    try {
+      const saved = await app.inject({ method: "PUT", url: "/api/studio/email", headers: { cookie }, payload: { host: "smtp.example.com", port: 587, security: "starttls", user: "u", password: "pw-secret", fromName: "Test Studio", fromAddress: "hello@example.com" } });
+      expect(saved.statusCode).toBe(200);
+      expect((await staff("POST", `/shoots/${id}/sheet/email`, { to: [], includeNotes: false })).status).toBe(400);
+      expect((await staff("POST", `/shoots/${id}/sheet/email`, { to: ["nope"], includeNotes: false })).status).toBe(400);
+      expect((await staff("POST", `/shoots/${id}/sheet/email`, { to: ["a@example.com"], includeNotes: false })).body.error).toBe("no_url");
+      app.ctx.settings.set("internet.publicUrl", "https://photos.example.com");
+      const ok = await staff("POST", `/shoots/${id}/sheet/email`, { to: ["a@example.com", "A@example.com"], message: "See you there", includeNotes: false });
+      expect(ok.status).toBe(200);
+      expect(ok.body.queued).toBe(1);
+      await app.ctx.jobs.drain();
+      expect(sent.length).toBe(1);
+      expect(sent[0]!.text).toContain("https://photos.example.com/sheet/");
+      expect(sent[0]!.text).toContain("See you there");
+      expect(sent[0]!.text).not.toContain("85mm");
+    } finally {
+      setTransportFactory(null);
+    }
+  });
+});

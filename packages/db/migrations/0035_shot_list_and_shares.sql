@@ -1,3 +1,11 @@
+CREATE TABLE `pose_library` (
+	`id` text PRIMARY KEY NOT NULL,
+	`name` text NOT NULL,
+	`note` text,
+	`photo_id` text,
+	`created_at` integer DEFAULT (unixepoch('subsec') * 1000) NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE `shoot_share` (
 	`id` text PRIMARY KEY NOT NULL,
 	`shoot_id` text NOT NULL,

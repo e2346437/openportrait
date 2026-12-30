@@ -247,3 +247,70 @@ export function getPhoto(ctx: ServiceContext, shootId: string, photoId: string) 
   if (!row || row.shootId !== shootId) throw notFound("Photo");
   return row;
 }
+
+// ---- pose library ----
+
+const { poseLibrary } = tables;
+
+function libraryView(r: typeof poseLibrary.$inferSelect) {
+  return { id: r.id, name: r.name, note: r.note, hasPhoto: r.photoId !== null };
+}
+
+export function listPoseLibrary(ctx: ServiceContext) {
+  return ctx.db.select().from(poseLibrary).orderBy(asc(poseLibrary.name)).all().map(libraryView);
+}
+
+function copyPhoto(ctx: ServiceContext, photoId: string | null, toShootId: string | null): string | null {
+  if (!photoId) return null;
+  const src = ctx.db.select().from(shotPhoto).where(eq(shotPhoto.id, photoId)).get();
+  if (!src) return null;
+  const id = newId();
+  ctx.db.insert(shotPhoto).values({ id, shootId: toShootId, mime: src.mime, data: src.data }).run();
+  return id;
+}
+
+/** Keep a pose from a shoot for reuse. The library gets its own copy of the photo, so editing or deleting the shoot never changes it. */
+export function savePoseToLibrary(ctx: ServiceContext, shootId: string, nodeId: string) {
+  const n = nodeOf(ctx, shootId, nodeId);
+  if (n.kind !== "pose") throw new DomainError("invalid", "Only a pose can be saved to the library.");
+  const count = ctx.db.select({ id: poseLibrary.id }).from(poseLibrary).all().length;
+  if (count >= 500) throw new DomainError("invalid", "The pose library can hold up to 500 poses.");
+  const id = newId();
+  ctx.db.insert(poseLibrary).values({ id, name: n.name, note: n.note, photoId: copyPhoto(ctx, n.photoId, null) }).run();
+  return libraryView(ctx.db.select().from(poseLibrary).where(eq(poseLibrary.id, id)).get()!);
+}
+
+export function removeFromLibrary(ctx: ServiceContext, id: string) {
+  const r = ctx.db.select().from(poseLibrary).where(eq(poseLibrary.id, id)).get();
+  if (!r) throw notFound("That pose");
+  ctx.db.delete(poseLibrary).where(eq(poseLibrary.id, id)).run();
+  if (r.photoId) ctx.db.delete(shotPhoto).where(eq(shotPhoto.id, r.photoId)).run();
+  return { ok: true };
+}
+
+export function libraryPhoto(ctx: ServiceContext, id: string) {
+  const r = ctx.db.select().from(poseLibrary).where(eq(poseLibrary.id, id)).get();
+  const p = r?.photoId ? ctx.db.select().from(shotPhoto).where(eq(shotPhoto.id, r.photoId)).get() : null;
+  if (!p) throw notFound("Photo");
+  return p;
+}
+
+/** Add library poses to a shot group, each with its own copy of the photo. */
+export function addLibraryPoses(ctx: ServiceContext, shootId: string, groupId: string, libraryIds: string[]) {
+  const group = nodeOf(ctx, shootId, groupId);
+  if (group.kind !== "shot_group") throw new DomainError("invalid", "Poses go inside a shot group.");
+  const ids = [...new Set(libraryIds)];
+  if (!ids.length) throw new DomainError("invalid", "Choose at least one pose.");
+  const count = ctx.db.select({ id: shotNode.id }).from(shotNode).where(eq(shotNode.shootId, shootId)).all().length;
+  if (count + ids.length > MAX_NODES) throw new DomainError("invalid", `A shot list can have up to ${MAX_NODES} items.`);
+  const rows = ids.map((i) => ctx.db.select().from(poseLibrary).where(eq(poseLibrary.id, i)).get());
+  if (rows.some((r) => !r)) throw notFound("That pose");
+  let position = nextPosition(ctx, shootId, "pose", groupId);
+  ctx.db.transaction((tx) => {
+    const c = { ...ctx, db: tx as unknown as ServiceContext["db"] };
+    for (const r of rows as Array<typeof poseLibrary.$inferSelect>) {
+      tx.insert(shotNode).values({ id: newId(), shootId, parentId: groupId, kind: "pose", name: r.name, note: r.note, photoId: copyPhoto(c, r.photoId, shootId), position: position++ }).run();
+    }
+  });
+  return listShotList(ctx, shootId);
+}

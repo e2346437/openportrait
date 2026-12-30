@@ -301,3 +301,12 @@ export const shootShare = sqliteTable(
   },
   (t) => [uniqueIndex("shoot_share_token_idx").on(t.token), index("shoot_share_shoot_idx").on(t.shootId)],
 );
+
+/** A pose the studio reuses from shoot to shoot: a name, a note and an example photo (kept in `shot_photo` with no shoot). */
+export const poseLibrary = sqliteTable("pose_library", {
+  id: text().primaryKey(),
+  name: text().notNull(),
+  note: text(),
+  photoId: text(),
+  createdAt: integer({ mode: "timestamp_ms" }).notNull().default(now),
+});

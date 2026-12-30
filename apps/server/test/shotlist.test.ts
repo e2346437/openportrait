@@ -13,7 +13,7 @@ let root: string;
 
 beforeEach(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "op-shot-"));
-  const config = loadConfig({ OPENPORTRAIT_DATA_ROOT: root, WEB_DIR: path.join(root, "web") });
+  const config = loadConfig({ OPENPORTRAIT_DATA_ROOT: root, WEB_DIR: path.join(root, "web"), INGEST_SETTLE_SECONDS: "0" });
   fs.mkdirSync(config.galleriesDir, { recursive: true });
   app = await buildApp({ config, startBackground: false, setupCode: null, logger: false });
   const res = await app.inject({ method: "POST", url: "/api/studio/setup", payload: { studioName: "Lumen Studio", ownerName: "Pat", email: "pat@example.com", password: "correct horse battery", timezone: "America/Chicago" } });
@@ -186,5 +186,66 @@ describe("shared run sheet", () => {
     } finally {
       setTransportFactory(null);
     }
+  });
+});
+
+describe("example photos from galleries and the pose library", () => {
+  async function galleryPhotoId() {
+    const config = app.ctx.config;
+    const dir = path.join(config.galleriesDir, "2026", "Pier test");
+    fs.mkdirSync(dir, { recursive: true });
+    await sharp({ create: { width: 2000, height: 1000, channels: 3, background: "#30a060" } }).jpeg().toFile(path.join(dir, "a.jpg"));
+    await staff("POST", "/ingest/rescan").catch(() => null);
+    const rescan = await app.inject({ method: "POST", url: "/api/studio/ingest/rescan", headers: { cookie } });
+    expect(rescan.statusCode).toBe(200);
+    const folders = (await app.inject({ method: "GET", url: "/api/studio/ingest/folders", headers: { cookie } })).json().folders;
+    const created = (await app.inject({ method: "POST", url: `/api/studio/ingest/folders/${folders[0].id}/gallery`, payload: {}, headers: { cookie } })).json();
+    await app.ctx.jobs.drain();
+    const detail = (await app.inject({ method: "GET", url: `/api/studio/galleries/${created.galleryId}`, headers: { cookie } })).json();
+    return detail.photos[0].id as string;
+  }
+
+  it("copies a gallery photo to the shoot, resized, and refuses a photo that does not exist", async () => {
+    const id = await makeShoot();
+    const photoId = await galleryPhotoId();
+    const res = await app.inject({ method: "POST", url: `/api/studio/shoots/${id}/shot-list-photos/from-gallery`, payload: { photoId }, headers: { cookie } });
+    expect(res.statusCode).toBe(201);
+    const copy = await app.inject({ method: "GET", url: `/api/studio/shoots/${id}/shot-list-photos/${res.json().photoId}`, headers: { cookie } });
+    expect((await sharp(copy.rawPayload).metadata()).width).toBe(1200);
+    const none = await app.inject({ method: "POST", url: `/api/studio/shoots/${id}/shot-list-photos/from-gallery`, payload: { photoId: "nope" }, headers: { cookie } });
+    expect(none.statusCode).toBe(404);
+  });
+
+  it("saves a pose to the library with its own photo copy, and adds it to another shoot's shot group", async () => {
+    const a = await makeShoot();
+    const b = await makeShoot();
+    const png = await sharp({ create: { width: 300, height: 200, channels: 3, background: "#aa5533" } }).png().toBuffer();
+    const up = await app.inject({ method: "PUT", url: `/api/studio/shoots/${a}/shot-list-photos`, payload: png, headers: { cookie, "content-type": "image/png" } });
+    const { photoId } = up.json() as { photoId: string };
+    const loc = await add(a, { kind: "location", name: "L" });
+    const spot = await add(a, { kind: "spot", parentId: loc.id, name: "S" });
+    const grp = await add(a, { kind: "shot_group", parentId: spot.id, name: "G" });
+    const pose = await add(a, { kind: "pose", parentId: grp.id, name: "Over the shoulder", note: "Chin down" });
+    await staff("PATCH", `/shoots/${a}/shot-list/${pose.id}`, { photoId });
+    const saved = await staff("POST", `/shoots/${a}/shot-list/${pose.id}/save-to-library`);
+    expect(saved.status).toBe(201);
+    expect(saved.body.hasPhoto).toBe(true);
+    expect((await staff("POST", `/shoots/${a}/shot-list/${grp.id}/save-to-library`)).status).toBe(400);
+    // The library keeps working after the first shoot's list is emptied.
+    await staff("DELETE", `/shoots/${a}/shot-list/${loc.id}`);
+    expect((await app.inject({ method: "GET", url: `/api/studio/pose-library/${saved.body.id}/photo`, headers: { cookie } })).statusCode).toBe(200);
+    const l2 = await add(b, { kind: "location", name: "L2" });
+    const s2 = await add(b, { kind: "spot", parentId: l2.id, name: "S2" });
+    const g2 = await add(b, { kind: "shot_group", parentId: s2.id, name: "G2" });
+    expect((await staff("POST", `/shoots/${b}/shot-list/${s2.id}/add-from-library`, { poseIds: [saved.body.id] })).status).toBe(400);
+    const added = await staff("POST", `/shoots/${b}/shot-list/${g2.id}/add-from-library`, { poseIds: [saved.body.id] });
+    const p2 = (added.body.nodes as Array<{ kind: string; name: string; note: string; photoId: string; parentId: string }>).find((n) => n.kind === "pose")!;
+    expect(p2).toMatchObject({ name: "Over the shoulder", note: "Chin down", parentId: g2.id });
+    expect((await app.inject({ method: "GET", url: `/api/studio/shoots/${b}/shot-list-photos/${p2.photoId}`, headers: { cookie } })).statusCode).toBe(200);
+    expect((await staff("GET", "/pose-library")).body.poses).toHaveLength(1);
+    await staff("DELETE", `/pose-library/${saved.body.id}`);
+    expect((await staff("GET", "/pose-library")).body.poses).toEqual([]);
+    // The shoot's copy of the photo survives the library entry being deleted.
+    expect((await app.inject({ method: "GET", url: `/api/studio/shoots/${b}/shot-list-photos/${p2.photoId}`, headers: { cookie } })).statusCode).toBe(200);
   });
 });

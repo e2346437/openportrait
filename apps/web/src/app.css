@@ -1385,3 +1385,13 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .run-bar .check { display: inline-flex; align-items: center; gap: 8px; padding: 0 4px; }
 .sheet-section .run-table { border-top: 0; }
 @media print { .sheet-photo.blank { background: none; border: 1px solid #000; } }
+.shot-add-row { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.shot-gallery-pick { display: grid; gap: var(--s3); }
+.shot-pick-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; max-height: 320px; overflow: auto; }
+.shot-pick { aspect-ratio: 1; border: 0; border-radius: 6px; background-size: cover; background-position: center; background-color: var(--surface-2); cursor: pointer; padding: 0; }
+.shot-pick:hover, .shot-pick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shot-lib { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); max-height: 380px; overflow: auto; }
+.shot-lib li { display: flex; align-items: center; gap: var(--s2); border: 1px solid var(--line); border-radius: var(--r); padding: 6px 8px; }
+.shot-lib-pick { display: flex; align-items: center; gap: var(--s3); flex: 1; min-width: 0; cursor: pointer; }
+.shot-lib-pick input { width: 20px; height: 20px; flex: none; }
+.form-grid[hidden] { display: none; }

@@ -1,6 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import sharp from "sharp";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { tables } from "@openportrait/db";
 import { requireUser } from "../auth.js";
 import * as sheet from "../domain/sheet.js";
 import * as shotlist from "../domain/shotlist.js";
@@ -64,6 +66,24 @@ export async function shotListRoutes(app: FastifyInstance) {
     }
     return reply.code(201).send({ photoId: shotlist.savePhoto(ctx(req), p(req).id, jpeg) });
   });
+  /** Use a photo from one of the studio's galleries as an example photo. The copy is resized and kept with the shoot. */
+  app.post("/shoots/:id/shot-list-photos/from-gallery", async (req, reply) => {
+    const b = parse(z.object({ photoId: z.string().max(100) }), req.body, reply);
+    if (!b) return;
+    const row = app.ctx.db.select().from(tables.photo).where(eq(tables.photo.id, b.photoId)).get();
+    if (!row || row.state === "missing") return reply.code(404).send({ error: "not_found", message: "That photo isn't available." });
+    let jpeg: Buffer;
+    const src = await app.ctx.originals.materialize(row).catch(() => null);
+    if (!src) return reply.code(409).send({ error: "unavailable", message: "That photo's original isn't available right now." });
+    try {
+      jpeg = await sharp(src.file, { failOn: "none" }).rotate().resize({ width: 1200, height: 1200, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 82 }).toBuffer();
+    } catch {
+      return reply.code(400).send({ error: "invalid", message: "That photo couldn't be read." });
+    } finally {
+      src.cleanup();
+    }
+    return reply.code(201).send({ photoId: shotlist.savePhoto(ctx(req), p(req).id, jpeg) });
+  });
   app.get("/shoots/:id/shot-list-photos/:photoId", async (req, reply) => {
     const row = shotlist.getPhoto(ctx(req), p(req).id, p(req).photoId);
     reply.header("Content-Type", row.mime);
@@ -84,5 +104,21 @@ export async function shotListRoutes(app: FastifyInstance) {
     const b = parse(z.object({ to: z.array(z.string().max(254)).max(10), message: z.string().max(2000).optional(), includeNotes: z.boolean() }), req.body, reply);
     if (!b) return;
     return sheet.emailSheet(ctx(req), p(req).id, b);
+  });
+
+  // The studio's pose library.
+  app.get("/pose-library", async (req) => ({ poses: shotlist.listPoseLibrary(ctx(req)) }));
+  app.post("/shoots/:id/shot-list/:nodeId/save-to-library", async (req, reply) => reply.code(201).send(shotlist.savePoseToLibrary(ctx(req), p(req).id, p(req).nodeId)));
+  app.delete("/pose-library/:libId", async (req) => shotlist.removeFromLibrary(ctx(req), (req.params as { libId: string }).libId));
+  app.get("/pose-library/:libId/photo", async (req, reply) => {
+    const row = shotlist.libraryPhoto(ctx(req), (req.params as { libId: string }).libId);
+    reply.header("Content-Type", row.mime);
+    reply.header("Cache-Control", "private, no-cache");
+    return reply.send(row.data);
+  });
+  app.post("/shoots/:id/shot-list/:nodeId/add-from-library", async (req, reply) => {
+    const b = parse(z.object({ poseIds: z.array(z.string()).min(1).max(50) }), req.body, reply);
+    if (!b) return;
+    return { nodes: shotlist.addLibraryPoses(ctx(req), p(req).id, p(req).nodeId, b.poseIds) };
   });
 }

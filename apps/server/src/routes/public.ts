@@ -7,6 +7,7 @@ import * as checkout from "../domain/checkout.js";
 import * as contracts from "../domain/contracts.js";
 import * as credits from "../domain/credits.js";
 import * as orders from "../domain/orders.js";
+import * as onepage from "../domain/onepage.js";
 import { verifyWebhook } from "../payments/paypal.js";
 import * as qn from "../domain/questionnaires.js";
 import * as sched from "../domain/scheduler.js";
@@ -140,6 +141,9 @@ export async function publicRoutes(app: FastifyInstance) {
     if (!body) return;
     return orders.declineQuote(ctx(req), orderToken(req), body.reason);
   });
+
+  // The One Page for a shoot: read-only, the private link is the key.
+  app.get("/one-page/:token", { config: limit(60) }, async (req) => onepage.publicView(ctx(req), (req.params as { token: string }).token));
 
   // Contracts: the private link is the key. Signing records where it came from.
   app.get("/contract/:token", { config: limit(60) }, async (req) => contracts.publicView(ctx(req), orderToken(req)));

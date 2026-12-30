@@ -50,6 +50,7 @@ import { ExtensionPageView } from "./pages/extensions/ExtensionPage.js";
 import { ExtensionsSettingsPage } from "./pages/settings/Extensions.js";
 import { PaymentsSettingsPage } from "./pages/settings/Payments.js";
 import { OrderViewPage } from "./pages/public/Order.js";
+import { OnePagePage } from "./pages/public/OnePage.js";
 import { NotFoundPage } from "./pages/NotFound.js";
 import { GalleriesListPage } from "./pages/galleries/GalleriesList.js";
 import { GalleryDetailPage } from "./pages/galleries/GalleryDetail.js";
@@ -154,6 +155,7 @@ export function App() {
             </Route>
             <Route path="/g/:slug" element={<ClientGalleryPage />} />
             <Route path="/d/:token" element={<DayPage />} />
+            <Route path="/p/:token" element={<OnePagePage />} />
             <Route path="/inquire" element={<InquirePage />} />
             <Route path="/q/:token" element={<QuestionnairePage />} />
             <Route path="/o/:token" element={<OrderViewPage />} />

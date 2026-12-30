@@ -1320,3 +1320,55 @@ input.mfa-code { font-family: var(--mono); letter-spacing: 0.12em; font-size: 18
 .include-check { display: flex; gap: 10px; align-items: flex-start; }
 .include-check input { margin-top: 3px; }
 .include-check small { display: block; color: var(--ink-3); font-size: 13px; font-weight: 400; }
+
+/* ---- One Page (shoot summary page, link-only) ---- */
+.op { min-height: 100vh; background: var(--bg); color: var(--ink); display: flex; flex-direction: column; }
+.op-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: var(--s3) clamp(16px, 4vw, 40px); background: var(--surface); border-bottom: 1px solid var(--line); }
+.op-logo { max-height: 44px; max-width: 60%; object-fit: contain; }
+.op-studio { font-size: 12.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-3); }
+.op-main { width: min(100%, 1080px); margin: 0 auto; padding: clamp(20px, 4vw, 48px) clamp(16px, 4vw, 40px); flex: 1; }
+.op-hero { text-align: center; padding: var(--s4) 0 var(--s6); }
+.op-eyebrow { margin: 0 0 var(--s3); font-size: 12.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); }
+.op-hero h1 { font: 400 clamp(30px, 5vw, 46px) / 1.1 var(--serif); letter-spacing: -0.01em; margin: 0 0 var(--s3); overflow-wrap: anywhere; }
+.op-when { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s2) var(--s5); margin: 0; color: var(--ink-2); font-size: 15.5px; }
+.op-when span, .op-when a { display: inline-flex; align-items: center; gap: 8px; }
+.op-when a { color: var(--ink-2); }
+.op-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
+.op-col { display: flex; flex-direction: column; gap: var(--s4); min-width: 0; }
+.op-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s4) var(--s5); box-shadow: var(--shadow); break-inside: avoid; }
+.op-card h2 { margin: 0 0 var(--s3); font-size: 12.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-2); display: flex; align-items: baseline; gap: 8px; }
+.op-card h2 small { font-size: 12px; font-weight: 500; color: var(--ink-3); letter-spacing: 0; }
+.op-list { list-style: none; margin: 0; padding: 0; }
+.op-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: 12px 0; border-top: 1px solid var(--line); }
+.op-row:first-child { border-top: 0; padding-top: 0; }
+.op-row:last-child { padding-bottom: 0; }
+.op-row-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.op-row-main b { font-weight: 600; overflow-wrap: anywhere; }
+.op-meta { color: var(--ink-3); font-size: 14px; display: flex; flex-direction: column; gap: 1px; overflow-wrap: anywhere; }
+.op-meta a { color: var(--ink-2); }
+.op-note { white-space: pre-wrap; color: var(--ink-2); margin-top: 4px; }
+.op-row-side { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; justify-content: flex-end; flex: none; }
+.op-empty { margin: 0; color: var(--ink-3); font-size: 14.5px; }
+.op-foot { text-align: center; padding: var(--s4) 0 var(--s5); font-size: 13px; }
+.op-foot a { color: var(--ink-3); text-decoration: none; }
+@media (max-width: 800px) {
+  .op-grid { grid-template-columns: minmax(0, 1fr); }
+  .op-row { flex-direction: column; align-items: flex-start; }
+  .op-row-side { justify-content: flex-start; }
+}
+@media print {
+  .op { background: #fff; color: #000; }
+  .op-main { padding: 0; width: 100%; }
+  .op-card { box-shadow: none; border-color: #bbb; }
+  .op-card, .op-card * { color: #000 !important; }
+  .op-grid { grid-template-columns: 1fr 1fr; }
+  .op-row-side .btn { display: none; }
+}
+
+.op-admin { display: flex; flex-direction: column; gap: var(--s5); }
+.op-admin-side { display: flex; flex-direction: column; gap: var(--s3); }
+.op-admin-side + .op-admin-side { border-top: 1px solid var(--line); padding-top: var(--s4); }
+.op-admin-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s3); }
+.op-admin-head p { margin: 2px 0 0; }
+.op-admin-sections { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.op-admin-sections legend { padding: 0; margin-bottom: 6px; font-size: 12.5px; font-weight: 600; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; }

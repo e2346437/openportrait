@@ -15,6 +15,7 @@ import { RichTextEditor } from "../../components/RichTextEditor.js";
 import { ShootQuestionnaires } from "./ShootQuestionnaires.js";
 import { GroupDayMember, GroupDayPanel } from "../../components/GroupDay.js";
 import { CrewPanel } from "../../components/CrewPanel.js";
+import { OnePagePanel } from "../../components/OnePagePanel.js";
 import { ExtensionCard, type ExtensionInfo } from "../settings/Extensions.js";
 
 export function ShootDetailPage() {
@@ -181,6 +182,7 @@ export function ShootDetailPage() {
           <OrdersPanel shootId={shoot.id} />
           <ContractsPanel shootId={shoot.id} contactId={shoot.primary.id} />
           <GalleriesPanel shootIds={[shoot.id]} />
+          <OnePagePanel shootId={shoot.id} />
           {shoot.kind === "group_day" ? null : <GroupDayPanel shoot={shoot} onChange={setData} />}
           <GroupDayMember shoot={shoot} onChange={setData} />
 

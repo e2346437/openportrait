@@ -5,32 +5,32 @@
       "id": "DS002",
       "path": "Dockerfile",
       "justification": "The entrypoint starts as root only to chown the data volumes and drop to PUID:PGID with gosu, which Unraid needs (99:100). The shipped compose file and Unraid template now run it with all capabilities dropped except CHOWN, SETUID, SETGID and FOWNER, no-new-privileges and a read-only root, and the app process runs unprivileged with no capabilities (NET-4 on every run).",
-      "expires": "2026-12-31"
+      "expires": "2027-03-31"
     },
     {
       "id": "*",
       "package": "stdlib",
       "path": "usr/local/bin/gosu",
-      "justification": "Go standard library inside the gosu helper. gosu only calls setuid/setgid and execs the app; it opens no sockets and parses no network input, so the vulnerable code is not reachable. Re-check when a gosu release built with a newer Go is available.",
-      "expires": "2026-12-31"
+      "justification": "Go standard library inside the gosu helper (gosu 1.20, built with Go 1.24.6; no newer gosu release exists as of 2027-01-02). gosu only calls setuid/setgid and execs the app; it opens no sockets and parses no network input, so the vulnerable code is not reachable. Re-check when a gosu release built with a newer Go is available, or build it from source with a current Go.",
+      "expires": "2027-03-31"
     },
     {
       "id": "mcp-ssrf-typescript",
       "path": "apps/server/src/ai/mcp.ts",
       "justification": "False positive. The rule flags MCP tool registration; none of the tools accept a URL or path argument. Enforced by test MCP-13 (no tool exposes shell, file-system or URL access).",
-      "expires": "2026-12-31"
+      "expires": "2027-03-31"
     },
     {
       "id": "react-insecure-request",
       "path": "apps/server/src/tunnel.ts",
       "justification": "False positive. This is a 2-second readiness probe of cloudflared's metrics port on the container's own loopback address.",
-      "expires": "2026-12-31"
+      "expires": "2027-03-31"
     },
     {
       "id": "useless-ternary",
       "path": "apps/web/",
       "justification": "Code-quality hint, not a security issue.",
-      "expires": "2026-12-31"
+      "expires": "2027-03-31"
     },
     {
       "id": "CVE-2026-78661",

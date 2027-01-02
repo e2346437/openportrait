@@ -6,7 +6,7 @@ ARG NODE_VERSION=22
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:5ec23b7c622b00547753bc6ffd78085dd868a68aeb41c8e0a1418f033e13d96d
 ARG CLOUDFLARED_VERSION=2026.12.2
 ARG TINI_VERSION=0.19.0
-ARG GOSU_VERSION=1.19
+ARG GOSU_VERSION=1.20
 
 # ---- build: install everything, compile, then keep only production deps ----
 FROM ${NODE_IMAGE} AS build

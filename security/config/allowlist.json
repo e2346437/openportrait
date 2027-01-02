@@ -11,8 +11,8 @@
       "id": "*",
       "package": "stdlib",
       "path": "usr/local/bin/gosu",
-      "justification": "Go standard library inside the gosu helper. gosu only calls setuid/setgid and execs the app; it opens no sockets and parses no network input, so the vulnerable code is not reachable. Re-check when a gosu release built with a newer Go is available.",
-      "expires": "2026-12-31"
+      "justification": "Go standard library inside the gosu helper (gosu 1.20, built with Go 1.24.6; no newer gosu release exists as of 2027-01-02). gosu only calls setuid/setgid and execs the app; it opens no sockets and parses no network input, so the vulnerable code is not reachable. Re-check when a gosu release built with a newer Go is available, or build it from source with a current Go.",
+      "expires": "2027-03-31"
     },
     {
       "id": "mcp-ssrf-typescript",

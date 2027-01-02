@@ -39,6 +39,7 @@ import { ContractSignPage } from "./pages/public/Contract.js";
 import { OrderPage } from "./pages/orders/Order.js";
 import { QuestionnairesSettingsPage } from "./pages/settings/Questionnaires.js";
 import { QuestionnairePage } from "./pages/public/Questionnaire.js";
+import { SheetPage } from "./pages/public/SheetPage.js";
 import { ImportSettingsPage } from "./pages/settings/Import.js";
 import { TidyCompaniesSettingsPage } from "./pages/settings/TidyCompanies.js";
 import { BackupsSettingsPage } from "./pages/settings/Backups.js";
@@ -158,6 +159,7 @@ export function App() {
             <Route path="/p/:token" element={<OnePagePage />} />
             <Route path="/inquire" element={<InquirePage />} />
             <Route path="/q/:token" element={<QuestionnairePage />} />
+            <Route path="/sheet/:token" element={<SheetPage />} />
             <Route path="/o/:token" element={<OrderViewPage />} />
             <Route path="/c/:token" element={<ContractSignPage />} />
             <Route path="/book/cancel/:token" element={<BookCancelPage />} />

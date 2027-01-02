@@ -58,6 +58,7 @@ import { contractRoutes } from "./routes/contracts.js";
 import { householdRoutes } from "./routes/households.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { runSheetRoutes } from "./routes/runsheet.js";
+import { shotListRoutes } from "./routes/shotlist.js";
 import { onePageRoutes } from "./routes/onepage.js";
 import { publicRoutes } from "./routes/public.js";
 import { questionnaireRoutes } from "./routes/questionnaires.js";
@@ -314,6 +315,7 @@ export async function buildApp({ config, startBackground = true, logger, setupCo
   await app.register(householdRoutes, { prefix: "/api/studio" });
   await app.register(taskRoutes, { prefix: "/api/studio" });
   await app.register(runSheetRoutes, { prefix: "/api/studio" });
+  await app.register(shotListRoutes, { prefix: "/api/studio" });
   await app.register(onePageRoutes, { prefix: "/api/studio" });
   await app.register(questionnaireRoutes, { prefix: "/api/studio" });
   // Clients reach these without signing in, so they sit outside /api/studio and its access rule.

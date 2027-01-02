@@ -10,6 +10,7 @@ import * as orders from "../domain/orders.js";
 import * as onepage from "../domain/onepage.js";
 import { verifyWebhook } from "../payments/paypal.js";
 import * as qn from "../domain/questionnaires.js";
+import * as sheet from "../domain/sheet.js";
 import * as sched from "../domain/scheduler.js";
 import { parse } from "../validate.js";
 
@@ -158,6 +159,13 @@ export async function publicRoutes(app: FastifyInstance) {
   });
 
   // Questionnaires: like order links, the private link is the key.
+  app.get("/sheet/:token", { config: limit(60) }, async (req) => sheet.publicSheet(ctx(req), token(req)));
+  app.get("/sheet/:token/photo/:photoId", { config: limit(300) }, async (req, reply) => {
+    const row = sheet.publicPhoto(ctx(req), token(req), (req.params as { photoId: string }).photoId);
+    reply.header("Content-Type", row.mime);
+    reply.header("Cache-Control", "private, no-store");
+    return reply.send(row.data);
+  });
   app.get("/questionnaire/:token", { config: limit(60) }, async (req) => qn.publicView(ctx(req), token(req)));
   app.post("/questionnaire/:token", { config: limit(10) }, async (req, reply) => {
     const body = parse(z.object({ answers: z.record(z.string().max(60), z.union([z.string().max(8100), z.boolean(), z.array(z.string().max(200)).max(60)])) }), req.body, reply);

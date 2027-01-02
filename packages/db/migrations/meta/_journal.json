@@ -253,6 +253,13 @@
       "when": 1798654869967,
       "tag": "0035_spooky_ravenous",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1798672604571,
+      "tag": "0036_shot_list_and_shares",
+      "breakpoints": true
     }
   ]
 }
